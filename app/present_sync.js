@@ -1,5 +1,6 @@
 /* =====================================================================
-   โหมดแคสหน้าจอ (present sync) — หน้างบกระแสเงินสด · งบกำไรขาดทุน · งบแสดงฐานะการเงิน · prefix psy*
+   โหมดแคสหน้าจอ (present sync) — หน้างบกระแสเงินสด · งบกำไรขาดทุน · งบแสดงฐานะการเงิน
+     + War Room รายรับ · War Room รายปี · Weekly Forecast (2026-12-09 ยกจาก POG) · prefix psy*
    BIOAXEL — ยกจาก present_sync.js ของ Water POG (2026-11-26 · ผู้ใช้ "ทำให้ไบโอและบิ๊กดรีมด้วย" · รอบ 2 "ทำทั้ง 3 บริษัท")
    ★ BIOAXEL: กระดานกลาง = ตาราง Supabase "presentSync" (แบบตาราง present_sync ของ Benya) — แถว id='main' + แถวละเครื่อง "d:<รหัสเครื่อง>"
      อ่าน/เขียนผ่าน WTPData.presentSyncList / presentSyncPut (app/data_supabase.js) · RLS เขียนได้เฉพาะ presenter (ไม่ต้องรัน SQL เพิ่ม)
@@ -33,12 +34,15 @@
    ★ จอทีวีที่ไม่มีสิทธิ์ดูหน้านั้น (เช่น role ที่ไม่เห็น P&L) = อยู่หน้าเดิม ไม่เด้งไปหน้าอื่น
    เรียกจาก: exec_notes.js (exnMount / exnMountFin / exnUnmount / เปิด-ปิดกล่อง / แผงบทพูด / เมนู ✦)
      · page_pnl.jsx → Psy.view(route, get, set) + Psy.push() เมื่อสลับรายเดือน/ไตรมาส (หน้างบฐานะของ BIO ไม่มีแท็บ)
+     · page_warroom_p1/p2.jsx (ตัวกรองโครงการ/อื่นๆ) · page_cashflow.jsx (เดือน + โหมดช่องรายจ่าย) → Psy.view เหมือนกัน
    ===================================================================== */
 (function () {
   const PSY_ROOM = 'main';
   const PSY_POLL_MS = 350;
   const PSY_OWNER_STALE = 30 * 60 * 1000;   // เครื่องที่ถือจอไม่ขยับเกิน 30 นาที = เครื่องอื่นรับจอเองได้
-  const PSY_ROUTES = ['cashflow_present', 'pnl', 'balance_sheet'];
+  const PSY_ROUTES = ['cashflow_present', 'pnl', 'balance_sheet', 'warroom1', 'warroom2', 'cashflow'];   // ★ 2026-12-08 + War Room 2 หน้า + Weekly Forecast
+  /* กรอบแรกของแต่ละหน้า React — รอให้ขึ้นก่อนสลับมุมมอง/เลื่อนตาม */
+  const PSY_BRIEF = { pnl: 'pnl.brief', balance_sheet: 'bal.brief', warroom1: 'wr1.brief', warroom2: 'wr2.brief', cashflow: 'wf.brief' };
   const PSY_MAX_AGE = 3 * 3600 * 1000;
   const PSY_LS = 'bio-psy-';   // localStorage: remote · follow · lock · dev · name
 
@@ -444,7 +448,7 @@
         }
       }
     } else {
-      const sel = st.route === 'pnl' ? '[data-exn~="pnl.brief"]' : '[data-exn~="bal.brief"]';
+      const sel = '[data-exn~="' + (PSY_BRIEF[st.route] || 'bal.brief') + '"]';
       await psyWaitFor(() => document.querySelector(sel), 8000);
       const vw = _psyViews[st.route];
       if (vw && vw.set && st.view) {

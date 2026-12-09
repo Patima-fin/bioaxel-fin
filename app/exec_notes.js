@@ -24,6 +24,9 @@
    ★ กล่อง/แผงแบบ Benya ล่าสุด (2026-11-26 ผู้ใช้ขอ "แก้ไขกรอบข้อความ…เหมือนเบญญา"): กล่องไม่มีแถบเลื่อน (ยาว = ขยายกว้าง · exnPlace)
      + แผง "บทพูดทั้งหน้า" ด้านซ้าย (สวิตช์ในเมนู ✦ · ทีละเรื่อง · ปุ่ม ‹ ก่อน / ถัดไป › ข้ามหน้า งบกระแสเงินสด → P&L → งบฐานะ)
      โหมดแคสหน้าจอ (app/present_sync.js) ต่อผ่าน window.Psy เหมือน POG — แผงบทพูดส่งตำแหน่งให้จอใหญ่ทุกครั้งที่ไปกรอบใหม่
+   ★ 2026-12-09 ยกจาก POG (13e67d2): War Room · รายรับ (#warroom1) · War Room · รายปี (#warroom2) · Weekly Forecast (#cashflow)
+     → window.exnMountPage('wr1'|'wr2'|'wf', {...}) · ร่างคำพูด exnWr1Drafts / exnWr2Drafts / exnWfDrafts · ทะเบียน EXN_OPS
+     · ปุ่ม ‹ ก่อน / ถัดไป › เป็นชุดแยก War Room รายรับ → รายปี → Weekly Forecast (EXN_DECKS) — ชุด 3 งบเดิมไม่เปลี่ยน
    =====================================================================*/
 (function () {
   /* ── ตัวเชื่อมไปหน้า #cashflow_present (โค้ด ed* อยู่ใน IIFE ของหน้า — ส่งออกผ่าน window.CfpEd) ── */
@@ -1015,6 +1018,446 @@
     return F;
   }
 
+  /* ═════ หน้า War Room · รายรับ / War Room · รายปี / Weekly Forecast (2026-12-08) ═════
+     ผู้ใช้ขอ "ทำพรีเซนต์ให้หน้าวอลลุ่มรายรับรายปี และ weekly forecast เหมือนตอนพรีเซนต์งบ" → War Room ทั้ง 2 หน้า + Weekly Forecast
+     ★ หน้าเรียก window.exnMountPage(kind, { root, period, label, data }) จาก useEffect (kind = wr1 · wr2 · wf)
+       data = ตัวเลขที่หน้าคิดแล้ว (ค่าหลัง override = ตัวเลขเดียวกับที่จอโชว์) · กรอบ = data-exn ใน JSX ของหน้า
+       (key ของกรอบห้ามเปลี่ยน — เป็นกุญแจของโน้ตที่บันทึก)
+     ★ ปุ่ม ‹ ก่อน / ถัดไป › ของ 3 หน้านี้เป็นชุดของตัวเอง: War Room รายรับ → War Room รายปี → Weekly Forecast (EXN_DECKS)
+       ผู้ใช้เลือก "อยู่ที่เดิม" — ชุด 3 งบเดิมไม่เปลี่ยน · หน้าแรกหลังล็อกอินของบัญชีผู้นำเสนอยังเป็นงบกระแสเงินสด
+     ★ ทุกกรอบ say[0] = เปิดเรื่องด้วยตัวเลขหลัก (ซ้ำกับบทพูด) → lead:1 ให้ exnTalk ตัดทิ้งในแบบ "พูดรวมวิเคราะห์"
+       (แทนการเพิ่มกฎ EXN_TALK_DROP ทีละประโยค) · กรอบปิดท้ายแบบเดียวกับงบ: "โดยสรุป…" (ตัดในแบบรวม) + ข้อเสนอ 2 ข้อ + "ขอจบส่วน…" */
+  const EXN_OPS_CAT = { 1: "ค่าใช้จ่ายดำเนินงาน", 2: "ค่าใช้จ่ายโครงการและงานติดตั้ง", 3: "ดอกเบี้ยและต้นทุนทางการเงิน", 4: "เงินเดือนและค่าใช้จ่ายเบ็ดเตล็ด" };
+  function exnDTh(iso){ const s = String(iso || ""); if(!/^\d{4}-\d{2}-\d{2}/.test(s)) return ""; return `${+s.slice(8,10)} ${EXN_MON_FULL[+s.slice(5,7)-1]} ${+s.slice(0,4)+543}`; }
+  function exnSA(v){ return (Number(v) || 0) < -0.5 ? "ติดลบ " + exnAmt(v) : exnAmt(v); }   // ยอดที่ติดลบได้ → "ติดลบ 1.2 ล้านบาท"
+  function exnShare(a, b){ return b > 0 ? (Number(a) || 0) / b * 100 : 0; }
+  function exnWrScope(f){ return f === "O" ? "ของงานอื่นที่ไม่ใช่โครงการ" : f === "all" ? "" : "ของงานโครงการ"; }
+  function exnOpsClose(sum, recs, end){ return [sum, ...recs.filter(Boolean).slice(0, 2).map((r, i) => exnRecPt(r, i)), end]; }
+  function exnNm(s){ return exnShortName(String(s || "").replace(/\s+/g, " ").trim()).slice(0, 60); }
+
+  /* War Room · รายรับ (#warroom1) — d จาก WarRoomPage1 */
+  function exnWr1Drafts(d){
+    const F = {};
+    const sc = exnWrScope(d.filter), ym = String(d.ym || ""), mon = exnMonFull(ym), yrTh = (+ym.slice(0, 4) || 0) + 543;
+    const Z = { count: 0, gross: 0, debt: 0, net: 0 };
+    const Y = d.ytd || [], T = d.ytdTotal || Z, P = d.paid || Z, FC = d.fc || Z;
+    const O = d.outsAll || Z, N = d.next || Z, W = d.wip || { count: 0, net: 0, by: [], top: [] }, I = d.issue || Z;
+    const OD = d.overdue || Z, ND = d.noDate || Z, PS = d.fcPast || Z;
+    const day = +String(d.today || "").slice(8, 10) || 1, dim = new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate() || 30;
+    const el = day / dim * 100;
+    const done = Y.filter(m => m.k < ym && m.count > 0);   // เดือนที่ปิดแล้ว (ไม่นับเดือนปัจจุบันที่ยังไม่จบ)
+    const avg = done.length ? done.reduce((s, m) => s + m.net, 0) / done.length : 0;
+    const sumG = P.gross + FC.gross, sumN = P.net + FC.net, waitAll = O.net + W.net;
+    const byT = (arr, t) => (arr || []).find(x => x.type === t) || Z;
+    const nNo = byT(d.nextBy, "ไม่โอนสิทธิรับเงิน"), nTr = byT(d.nextBy, "โอนสิทธิรับเงิน");
+    const wNo = byT(W.by, "ไม่โอนสิทธิรับเงิน"), wTr = byT(W.by, "โอนสิทธิรับเงิน");
+    const vsAvg = avg > 0 && sumN > 0 ? (sumN >= avg * 1.05 ? 1 : sumN <= avg * 0.95 ? -1 : 0) : null;
+
+    F["wr1.brief"] = { lead: 1,
+      script: `ขอเริ่มที่ War Room ด้านรับเงิน${sc} ข้อมูล ณ วันที่ ${exnDTh(d.today)} โดยจะดู 4 เรื่อง คือ เงินที่รับเข้ามาแล้วทั้งปี เงินที่คาดว่าจะเข้าในเดือนนี้ ใบแจ้งหนี้ที่ยังค้างรับ และงานก่อสร้างที่ยังไม่ได้วางบิล` +
+        ` ปีนี้รับเงินเข้าจริงแล้ว **${exnAmt(T.net)}** เดือน${mon}คาดว่าจะรับสุทธิ **${exnAmt(sumN)}** และยังมีเงินรอเข้าอีกราว ${exnAmt(waitAll)}`,
+      say: [
+        `ปี ${yrTh} รับเงิน${sc}เข้าจริงแล้ว **${exnAmt(T.net)}** และยังมีเงินรอเข้าจากใบแจ้งหนี้คงค้างกับงานระหว่างก่อสร้างอีกราว **${exnAmt(waitAll)}**`,
+        vsAvg == null ? "" : vsAvg > 0 ? `เดือน${mon}คาดว่าจะรับได้**มากกว่าค่าเฉลี่ยของเดือนที่ผ่านมา**` : vsAvg < 0 ? `เดือน${mon}คาดว่าจะรับได้!!น้อยกว่าค่าเฉลี่ยของเดือนที่ผ่านมา!!` : `เดือน${mon}คาดว่าจะรับได้ใกล้เคียงค่าเฉลี่ยของเดือนที่ผ่านมา`,
+        OD.count ? `เรื่องที่ต้องติดตามมากที่สุดคือ!!ใบแจ้งหนี้ที่เลยวันคาดรับแล้ว ${OD.count} ใบ ราว ${exnAmt(OD.net)}!!`
+          : PS.count ? `เรื่องที่ต้องติดตามมากที่สุดคือ!!ใบที่ถึงวันคาดรับในเดือนนี้แล้วแต่ยังไม่ได้รับ ${PS.count} ใบ!!`
+          : ND.count ? `เรื่องที่ต้องติดตามคือใบแจ้งหนี้ ${ND.count} ใบ ราว ${exnAmt(ND.net)} ที่**ยังไม่ได้ระบุวันคาดรับ**`
+          : O.count ? "ใบแจ้งหนี้คงค้างทุกใบ**มีวันคาดรับและยังไม่เลยกำหนด**" : "ตอนนี้ไม่มีใบแจ้งหนี้คงค้างที่รอรับเงิน",
+      ].filter(Boolean) };
+
+    if (Y.length && T.count) {
+      const span = Y.length > 1 ? `ตั้งแต่${exnMonFull(Y[0].k)}ถึง${exnMonFull(Y[Y.length - 1].k)}` : `เดือน${exnMonFull(Y[0].k)}`;
+      const best = done.length ? done.reduce((a, b) => b.net > a.net ? b : a) : null;
+      const low = done.length > 1 ? done.reduce((a, b) => b.net < a.net ? b : a) : null;
+      const dPct = exnShare(T.debt, T.gross);
+      const s = [`รายรับสะสมปี ${yrTh} ${span} เป็นเงินเข้าจริง **${exnAmt(T.net)}** จาก ${T.count} ใบ`];
+      if (avg > 0) s.push(`เดือนที่ปิดแล้วรับได้เฉลี่ยเดือนละราว **${exnAmt(avg)}**`);
+      if (best && low && low.net > 0 && best.net / low.net >= 2)
+        s.push(`เดือนที่รับได้มากที่สุดคือ**${exnMonFull(best.k)}** ราว ${exnAmt(best.net)} ส่วนน้อยที่สุดคือ${exnMonFull(low.k)} ราว ${exnAmt(low.net)} แสดงว่า!!เงินเข้าแต่ละเดือนไม่สม่ำเสมอ!! ขึ้นกับจังหวะการส่งงานแต่ละงวด`);
+      else if (best) s.push(`เดือนที่รับได้มากที่สุดคือ**${exnMonFull(best.k)}** ราว ${exnAmt(best.net)}`);
+      if (T.debt > 0.5) s.push(`ทุก 100 บาทที่รับมา ถูกหักโอนสิทธิ์ไป ${Math.round(dPct)} บาท` + (dPct >= 20 ? " !!ส่วนที่หักไปค่อนข้างสูง!! เพราะหลายโครงการโอนสิทธิ์รับเงินไว้กับผู้ให้สินเชื่อ" : " **เงินส่วนใหญ่จึงเป็นของบริษัทใช้ได้เอง**"));
+      if (done.length >= 6) {
+        const l3 = done.slice(-3), e3 = done.slice(0, -3);
+        const c = exnChgS(l3.reduce((t, m) => t + m.net, 0) / 3, e3.reduce((t, m) => t + m.net, 0) / e3.length);
+        if (c) s.push(`ช่วง 3 เดือนล่าสุด เงินเข้าเฉลี่ย${/^เพิ่ม/.test(c) ? `**${c}**` : /^ลด/.test(c) ? `!!${c}!!` : c} เมื่อเทียบกับช่วงก่อนหน้า`);
+      }
+      F["wr1.ytd"] = { lead: 1, say: s.slice(0, 5),
+        script: `สำหรับรายรับสะสมปี ${yrTh} ${span} รับเงินรวม ${exnAmt(T.gross)}` + (T.debt > 0.5 ? ` หักโอนสิทธิ์ให้ผู้รับโอน ${exnAmt(T.debt)} เหลือเงินเข้าจริง **${exnAmt(T.net)}**` : ` เป็นเงินเข้าจริง **${exnAmt(T.net)}**`) + ` จากใบรับเงิน ${T.count} ใบ` };
+    } else F["wr1.ytd"] = { lead: 1, say: [`ปี ${yrTh} ยังไม่มีใบรับเงิน${sc}ในระบบ`], script: `สำหรับรายรับสะสมปี ${yrTh} ยังไม่มีใบรับเงิน${sc}ในระบบ` };
+
+    {
+      const pAm = P.count ? `รับเข้ามาแล้ว ${exnAmt(P.gross)}` : "ยังไม่มีเงินรับเข้า", fAm = FC.count ? `คาดว่าจะรับเพิ่มอีก ${exnAmt(FC.gross)}` : "ยังไม่มีใบที่คาดรับเพิ่ม";
+      const s = [P.count || FC.count ? `เดือน${mon}${pAm} และ${fAm} รวมทั้งเดือนราว **${exnAmt(sumG)}**` : `เดือน${mon}ยังไม่มีเงินรับเข้า และยังไม่มีใบที่คาดรับเพิ่ม`];
+      if (sumG > 0) {
+        const ps = exnShare(P.gross, sumG);
+        s.push(`ตอนนี้ผ่านเดือนมาแล้ว ${exnP(el)} และรับเข้ามาแล้ว ${exnP(ps)} ของประมาณการทั้งเดือน ` + (ps >= el - 5 ? "ซึ่ง**เป็นไปตามจังหวะ**" : "ซึ่ง!!ยังช้ากว่าจังหวะของเดือน!!"));
+      }
+      if (vsAvg != null) s.push(`ถ้าเทียบกับค่าเฉลี่ยเดือนละ ${exnAmt(avg)} เดือนนี้` + (vsAvg > 0 ? "**จะรับได้มากกว่าปกติ**" : vsAvg < 0 ? `!!จะรับได้น้อยกว่าปกติราว ${exnAmt(avg - sumN)}!!` : "จะรับได้ใกล้เคียงปกติ"));
+      if (!FC.count && P.count) s.push("ยอดของเดือนนี้จึงมีแค่ที่รับเข้ามาแล้ว !!ถ้าไม่มีใบแจ้งหนี้เพิ่ม เดือนนี้จะไม่มีเงินเข้าอีก!!");
+      else if (FC.debt > 0.5) s.push(`ในยอดที่คาดรับเพิ่มต้องหักภาระหนี้ ${exnAmt(FC.debt)} เงินที่เข้าบริษัทจริงจึงเหลือ ${exnSA(FC.net)}`);
+      F["wr1.month"] = { lead: 1, say: s,
+        script: `สำหรับเดือน${mon} ` + (P.count ? `รับเงินเข้ามาแล้ว ${exnAmt(P.gross)} จาก ${P.count} ใบ` : "ยังไม่มีเงินรับเข้า") +
+          (FC.count ? ` คาดว่าจะรับเพิ่มอีก ${exnAmt(FC.gross)} จาก ${FC.count} ใบ` : " และยังไม่มีใบแจ้งหนี้ที่คาดรับเพิ่ม") +
+          (P.count || FC.count ? ` รวมประมาณการรับทั้งเดือน **${exnAmt(sumG)}**` + (Math.abs(sumG - sumN) > 0.5 ? ` หรือเป็นเงินสุทธิ **${exnSA(sumN)}**` : "") : "") };
+    }
+
+    {
+      const R = ["1 ถึง 7", "8 ถึง 14", "15 ถึง 21", "22 ถึง 28", "29 ถึงสิ้นเดือน"];
+      const ws = (d.weeks || []).filter(w => w.count > 0);
+      if (FC.count && ws.length) {
+        const big = ws.reduce((a, b) => b.net > a.net ? b : a), bs = exnShare(big.net, FC.net);
+        const s = [`ยอดที่คาดรับเพิ่มในเดือนนี้สุทธิ **${exnSA(FC.net)}** กระจายอยู่ใน ${ws.length} สัปดาห์`];
+        if (ws.length > 1 && FC.net > 0) s.push(`ก้อนใหญ่ที่สุดอยู่ใน**สัปดาห์ที่ ${big.week}** ราว ${exnP(bs)} ของยอดคาดรับเพิ่ม` + (bs >= 50 ? " !!ถ้าใบในสัปดาห์นี้เลื่อน จะกระทบเงินของทั้งเดือน!!" : ""));
+        if (PS.count) {
+          s.push(`ในนี้มี!!ใบที่ถึงวันคาดรับแล้วแต่ยังไม่ได้รับ ${PS.count} ใบ ราว ${exnAmt(PS.net)}!! ต้องเร่งติดตามก่อน`);
+          if (FC.net - PS.net > 0.5) s.push(`ส่วนที่เหลือ ${exnAmt(FC.net - PS.net)} ยังไม่ถึงวันคาดรับ`);
+        } else s.push("ทุกใบในตารางนี้**ยังไม่ถึงวันคาดรับ** จึงยังไม่มีใบที่ล่าช้า");
+        F["wr1.week"] = { lead: 1, say: s,
+          script: "ยอดที่คาดรับเพิ่มในเดือนนี้ แยกตามสัปดาห์ได้ดังนี้ " + exnAnd(ws.map(w => `สัปดาห์ที่ ${w.week} วันที่ ${R[w.week - 1]} จำนวน ${w.count} ใบ ${exnSA(w.net)}`)) + ` รวมสุทธิ **${exnSA(FC.net)}**` };
+      } else F["wr1.week"] = { lead: 1, say: ["เดือนนี้ยังไม่มีใบแจ้งหนี้ที่ระบุวันคาดรับเพิ่ม ตารางรายสัปดาห์จึงยังว่าง"], script: "ส่วนรายสัปดาห์ เดือนนี้ยังไม่มีใบแจ้งหนี้ที่ระบุวันคาดรับไว้" };
+    }
+
+    {
+      const s = [`ใบแจ้งหนี้ที่คาดรับเดือนถัดไปขึ้นไปมี ${N.count} ใบ เป็นเงินสุทธิ **${exnSA(N.net)}**`];
+      if (OD.count) s.push(`ในนี้มี!!ใบที่เลยวันคาดรับแล้ว ${OD.count} ใบ ราว ${exnAmt(OD.net)}!! ควรติดตามเป็นลำดับแรก`);
+      if (ND.count) s.push(`อีก ${ND.count} ใบ ราว ${exnAmt(ND.net)} **ยังไม่ได้ระบุวันคาดรับ** จึงยังวางแผนเงินจากก้อนนี้ไม่ได้`);
+      if (nTr.count && nTr.debt > 0.5) s.push(`ฝั่งโอนสิทธิ์ ยอดเต็ม ${exnAmt(nTr.gross)} ต้องหักภาระหนี้ ${exnAmt(nTr.debt)} เหลือเข้าบริษัท ${exnSA(nTr.net)}` + (nNo.net > nTr.net ? " **เงินที่ใช้ได้จริงจึงมาจากฝั่งไม่โอนสิทธิ์เป็นหลัก**" : ""));
+      if (I.count) s.push(`นอกจากนี้มีใบที่ติดปัญหาเอกสาร ${I.count} ใบ ราว ${exnAmt(I.net)} ซึ่ง**ไม่ได้นับรวม**ในยอดคาดรับ`);
+      const tp = (d.topNext || [])[0];
+      if (tp && s.length < 5) s.push(`ใบที่ใหญ่ที่สุดคือ${exnNm(tp.name)} ราว ${exnSA(tp.net)}`);
+      const parts = [nNo.count ? `งานที่ไม่โอนสิทธิ์ ${exnSA(nNo.net)}` : "", nTr.count ? `งานที่โอนสิทธิ์รับเงิน ${exnSA(nTr.net)}` : ""].filter(Boolean);
+      F["wr1.outstanding"] = !O.count && !N.count ? { lead: 1, say: ["ตอนนี้ไม่มีใบแจ้งหนี้คงค้าง"], script: "ส่วนใบแจ้งหนี้คงค้าง ตอนนี้ไม่มีใบที่รอรับเงิน" }
+        : !N.count ? { lead: 1, say: ["ใบแจ้งหนี้คงค้างทุกใบคาดรับภายในเดือนนี้", ...s.slice(1, 5)],
+          script: `ใบแจ้งหนี้คงค้างทั้งหมดมี ${O.count} ใบ เป็นเงินสุทธิ ${exnSA(O.net)} **ทุกใบคาดรับภายในเดือนนี้** ยังไม่มีใบที่คาดรับเดือนถัดไป` }
+        : { lead: 1, say: s.slice(0, 5),
+          script: `ใบแจ้งหนี้คงค้างทั้งหมดมี ${O.count} ใบ เป็นเงินสุทธิ ${exnSA(O.net)} ในนี้คาดรับในเดือนถัดไปขึ้นไป ${N.count} ใบ` + (parts.length > 1 ? ` แยกเป็น${exnAnd(parts)}` : "") + ` รวมสุทธิ **${exnSA(N.net)}**` };
+    }
+
+    if (W.count) {
+      const tw = (W.top || [])[0];
+      const s = [`งานระหว่างก่อสร้างที่ยังไม่ได้วางบิลมี ${W.count} โครงการ มูลค่า **${exnAmt(W.net)}**`,
+        "ก้อนนี้คือเงินในอนาคต ที่จะกลายเป็นใบแจ้งหนี้เมื่อส่งงานแต่ละงวด **จึงยังไม่ใช่เงินที่รับได้ทันที**"];
+      if (tw) s.push(`โครงการที่มีมูลค่ารอวางบิลมากที่สุดคือ**${exnNm(tw.name)}** ราว ${exnAmt(tw.net)}` + (W.net > 0 && tw.net / W.net >= 0.3 ? ` หรือ ${exnP(exnShare(tw.net, W.net))} ของก้อนนี้` : ""));
+      if (O.net > 0) s.push(`เมื่อเทียบกับใบแจ้งหนี้คงค้าง ${exnAmt(O.net)} งานที่ยังไม่วางบิล` + (W.net > O.net ? "**มากกว่า** แปลว่าเงินที่รอเข้าส่วนใหญ่ยังต้องรอส่งงานก่อน" : "น้อยกว่า แปลว่าเงินที่รอเข้าส่วนใหญ่วางบิลไปแล้ว **อยู่ในขั้นติดตามรับเงิน**"));
+      F["wr1.wip"] = { lead: 1, say: s,
+        script: `สุดท้ายคืองานที่อยู่ระหว่างก่อสร้างซึ่งยังไม่ได้ออกใบแจ้งหนี้ มี ${W.count} โครงการ มูลค่ารวม **${exnAmt(W.net)}**` + (wNo.count && wTr.count ? ` เป็นงานที่ไม่โอนสิทธิ์ ${exnAmt(wNo.net)} และงานที่โอนสิทธิ์รับเงิน ${exnAmt(wTr.net)}` : "") };
+    } else F["wr1.wip"] = { lead: 1, say: ["ตอนนี้ไม่มีงานระหว่างก่อสร้างที่รอวางบิล"], script: "ส่วนงานระหว่างก่อสร้าง ตอนนี้ไม่มีงานที่รอวางบิล" };
+
+    {
+      const recs = [];
+      if (OD.count) recs.push(`เร่งติดตามใบแจ้งหนี้ที่เลยวันคาดรับ ${OD.count} ใบ ราว ${exnAmt(OD.net)} เพื่อดึงเงินเข้าให้เร็วที่สุด`);
+      if (PS.count) recs.push(`ติดตามใบที่ถึงวันคาดรับในเดือนนี้แล้วแต่ยังไม่ได้รับ ${PS.count} ใบ เพื่อให้เงินเข้าทันในเดือนนี้`);
+      if (ND.count) recs.push(`ให้ผู้ติดตามระบุวันคาดรับของใบแจ้งหนี้อีก ${ND.count} ใบ เพื่อให้วางแผนเงินได้ครบ`);
+      if (I.count) recs.push(`แก้เอกสารของใบที่ติดปัญหา ${I.count} ใบ เพื่อให้กลับเข้ารอบรับเงิน`);
+      if (W.count) recs.push("เร่งส่งงานและวางบิลของงานระหว่างก่อสร้าง โดยเริ่มจากโครงการที่มีมูลค่ามาก");
+      if (!recs.length) recs.push("ติดตามใบแจ้งหนี้ตามวันคาดรับต่อไป เพื่อให้เงินเข้าตามแผน");
+      const ok = !OD.count && !PS.count;
+      F["wr1.close"] = {
+        script: `สรุปด้านรับเงิน${sc} ปีนี้รับเข้าจริงแล้ว ${exnAmt(T.net)} เดือน${mon}คาดว่าจะรับสุทธิ ${exnSA(sumN)} และยังมีเงินรอเข้าอีกราว **${exnAmt(waitAll)}** จากใบแจ้งหนี้คงค้างและงานระหว่างก่อสร้าง จากตัวเลขเหล่านี้ จึงมีข้อเสนอดังนี้`,
+        say: exnOpsClose(ok ? "โดยสรุป **การรับเงินยังเป็นไปตามกำหนด** เงินที่รอเข้าส่วนใหญ่มีวันคาดรับแล้ว" : "โดยสรุป !!มีเงินที่ควรได้รับแล้วแต่ยังไม่เข้า!! ต้องเร่งติดตามก่อนวางแผนใช้เงิน",
+          recs, "ขอจบส่วน War Room ด้านรับเงินไว้เท่านี้ ต่อไปจะพาไปดูประมาณการรับเงินทั้งปี"),
+        prompts: ["เรื่องที่ขอให้ผู้บริหารพิจารณา"] };
+    }
+    return F;
+  }
+
+  /* War Room · รายปี (#warroom2) — d จาก WarRoomPage2 */
+  function exnWr2Drafts(d){
+    const F = {};
+    const sc = exnWrScope(d.filter), yrTh = (+d.year || 0) + 543;
+    const G = +d.grand || 0, SG = +d.signed || 0;
+    const IV = d.inv || {}, WP = d.wip || {}, UN = d.unsigned || {};
+    const M = d.months || [], Tt = d.totals || {};
+    const dated = M.filter(m => m.key), spill = M.find(m => !m.key) || null;
+    const sgP = exnShare(SG, G), unP = exnShare(UN.value, G), ivP = exnShare(IV.value, G);
+    const netAll = +Tt.netUsable || 0, datedNet = Math.max(0, dated.reduce((s, m) => s + m.net, 0));
+    const spillG = spill ? spill.inv + spill.signed + spill.unsigned : 0;
+    const grossAll = (+Tt.invIssued || 0) + (+Tt.signed || 0) + (+Tt.unsigned || 0);
+    const spP = exnShare(spillG, grossAll);
+    const zero = dated.filter(m => m.inv < 0.5).map(m => exnMonFull(m.key));
+    const tu = d.topUnsigned || [], tw = d.topWip || [];
+    const tu3P = exnShare(tu.slice(0, 3).reduce((s, p) => s + p.value, 0), UN.value);
+    if (!(G > 0)) { F["wr2.brief"] = { say: [`ยังไม่มีมูลค่าโครงการ${sc}ที่คาดว่าจะได้รับ`] }; return F; }
+
+    F["wr2.brief"] = { lead: 1,
+      script: `ต่อไปเป็นประมาณการรับเงินจากโครงการที่มีอยู่ทั้งหมด${sc} ปี ${yrTh} ข้อมูล ณ วันที่ ${exnDTh(d.asOf)} ว่าบริษัทจะมีเงินเข้ามาอีกเท่าไร และเข้ามาในเดือนไหน โดยรวมแล้วคาดว่าจะได้รับ **${exnAmt(G)}**`,
+      say: [
+        `ประมาณการรับเงินจากโครงการทั้งหมดอยู่ที่ **${exnAmt(G)}**`,
+        !(UN.value > 0.5) ? "ในยอดนี้ **ทั้งหมดมาจากงานที่ลงนามแล้ว** ซึ่งค่อนข้างแน่นอน"
+          : !(SG > 0.5) ? "!!ทั้งหมดยังเป็นงานที่รอลงนามสัญญา!! จึงยังไม่แน่นอน"
+          : `ในยอดนี้ **${exnP(sgP)} มาจากงานที่ลงนามแล้ว** ซึ่งค่อนข้างแน่นอน ส่วนอีก ${exnP(unP)} ยังรอลงนามสัญญา`,
+        netAll > 0 ? (exnShare(datedNet, netAll) >= 50 ? `และเงินสุทธิ ${exnP(exnShare(datedNet, netAll))} **ระบุเดือนที่จะได้รับแล้ว**`
+          : `แต่ที่ระบุเดือนที่จะได้รับแล้วมีเพียง ${exnP(exnShare(datedNet, netAll))} ของเงินสุทธิ !!ที่เหลือยังไม่กำหนดเดือน!!`) : "",
+      ].filter(Boolean) };
+
+    {
+      const parts = [["ใบแจ้งหนี้คงค้าง", +IV.value || 0], ["งานระหว่างก่อสร้าง", +WP.value || 0], ["งานที่รอลงนาม", +UN.value || 0]];
+      const big = parts.reduce((a, b) => b[1] > a[1] ? b : a);
+      const near = ivP < 30 ? " !!เงินส่วนใหญ่ยังต้องรอส่งงานหรือรอลงนามก่อน!!" : " **จึงมีเงินที่ใกล้เข้ามือพอสมควร**";
+      const s = [`มูลค่าโครงการที่คาดว่าจะได้รับทั้งหมด **${exnAmt(G)}**`,
+        ...(big[0] === "ใบแจ้งหนี้คงค้าง" ? [`ก้อนใหญ่ที่สุดคือ**ใบแจ้งหนี้คงค้าง**ที่วางบิลแล้ว คิดเป็น ${exnP(ivP)} ของทั้งหมด ซึ่งเป็นส่วนที่ใกล้จะเป็นเงินสดที่สุด` + near]
+          : [`ก้อนใหญ่ที่สุดคือ**${big[0]}** คิดเป็น ${exnP(exnShare(big[1], G))} ของทั้งหมด`,
+            `ส่วนที่ใกล้จะเป็นเงินสดที่สุดคือใบแจ้งหนี้คงค้างที่วางบิลแล้ว คิดเป็น ${exnP(ivP)}` + near])];
+      const pt = [IV.value > 0.5 ? ["ใบแจ้งหนี้คงค้าง", IV.value] : null, WP.value > 0.5 ? ["งานระหว่างก่อสร้าง", WP.value] : null,
+        UN.value > 0.5 ? [`ใบจัดสรรที่รอลงนาม ${UN.count || 0} โครงการ`, UN.value] : null].filter(Boolean);
+      if (IV.issueCount) s.push(`ยอดนี้ไม่รวมใบแจ้งหนี้ที่ติดปัญหาเอกสาร ${IV.issueCount} ใบ ราว ${exnAmt(IV.issueValue)}`);
+      F["wr2.hero"] = { lead: 1, say: s,
+        script: `มูลค่าโครงการที่คาดว่าจะได้รับทั้งหมด **${exnAmt(G)}**` + (pt.length > 1 ? ` แบ่งเป็น${exnAnd(pt.map(p => p[0] + " " + exnAmt(p[1])))}` : pt.length ? ` ทั้งหมดเป็น${pt[0][0]}` : "") };
+    }
+
+    if (UN.count) {
+      const t0 = tu[0];
+      const s = [`โครงการที่รอลงนามสัญญามี ${UN.count} โครงการ มูลค่า **${exnAmt(UN.value)}** หรือ ${exnP(unP)} ของมูลค่าทั้งหมด`];
+      if (t0) s.push(`โครงการที่ใหญ่ที่สุดคือ**${exnNm(t0.name)}** ราว ${exnAmt(t0.value)}` + (UN.count > 3 ? ` และ 3 โครงการแรกรวมกันคิดเป็น ${exnP(tu3P)} ของก้อนนี้` : ""));
+      s.push("ก้อนนี้ยังไม่แน่นอน เพราะ**ต้องลงนามสัญญาก่อนจึงจะเริ่มงานและวางบิลได้** จึงยังไม่ควรนับเป็นเงินสำหรับวางแผนระยะสั้น");
+      if (UN.count > 3 && tu3P >= 60) s.push("!!ยอดกระจุกอยู่ไม่กี่โครงการ!! ถ้าโครงการใหญ่เลื่อนการลงนาม ประมาณการทั้งปีจะลดลงมาก");
+      F["wr2.unsigned"] = { lead: 1, say: s,
+        script: `ส่วนที่ 1.1 โครงการที่ได้ใบจัดสรรแล้วแต่ยังรอลงนามสัญญา มี ${UN.count} โครงการ มูลค่ารวม **${exnAmt(UN.value)}** หรือ ${exnP(unP)} ของมูลค่าทั้งหมด` };
+    } else F["wr2.unsigned"] = { lead: 1, say: ["ตอนนี้ไม่มีโครงการที่รอลงนามสัญญา"], script: "ส่วนที่ 1.1 ตอนนี้ไม่มีโครงการที่รอลงนามสัญญา" };
+
+    if (SG > 0) {
+      const ivS = exnShare(IV.value, SG), t0 = tw[0];
+      const s = [`โครงการที่ลงนามแล้วคาดว่าจะได้รับ **${exnAmt(SG)}**`,
+        !(WP.value > 0.5) ? "ทั้งก้อนวางบิลแล้ว**รอติดตามรับเงิน**" : !(IV.value > 0.5) ? "ทั้งก้อนยังต้องรอส่งงานตามงวดก่อนจึงจะวางบิลได้"
+          : `ในก้อนนี้ ${exnP(ivS)} วางบิลแล้ว**รอติดตามรับเงิน** ส่วนอีก ${exnP(100 - ivS)} ยังต้องรอส่งงานตามงวดก่อนจึงจะวางบิลได้`];
+      if (t0) s.push(`งานระหว่างก่อสร้างที่มีมูลค่าเหลือมากที่สุดคือ**${exnNm(t0.name)}** ราว ${exnAmt(t0.value)}`);
+      s.push(`งานที่ลงนามแล้วคิดเป็น ${exnP(sgP)} ของมูลค่าทั้งหมด` + (sgP >= 60 ? " ประมาณการทั้งปีจึง**ค่อนข้างมีน้ำหนัก**" : " !!ประมาณการทั้งปียังพึ่งงานที่รอลงนามค่อนข้างมาก!!"));
+      F["wr2.signed"] = { lead: 1, say: s,
+        script: `ส่วนที่ 1.2 โครงการที่ลงนามแล้ว คาดว่าจะได้รับ **${exnAmt(SG)}** มาจาก` + exnAnd([IV.value > 0.5 ? `ใบแจ้งหนี้คงค้าง ${IV.count || 0} ใบ ${exnAmt(IV.value)}` : "",
+          WP.value > 0.5 ? `งานระหว่างก่อสร้าง ${WP.count || 0} โครงการ ${exnAmt(WP.value)}` : ""]) };
+    }
+
+    if (M.length) {
+      const f3 = dated.slice(0, 3), f3n = f3.reduce((s, m) => s + m.net, 0);
+      const datedInv = dated.reduce((s, m) => s + m.inv, 0);
+      const s = [`ใบแจ้งหนี้ที่กำหนดเดือนรับแล้วรวม **${exnAmt(datedInv)}**` + (spill ? ` ส่วนที่ยังไม่กำหนดเดือน **${exnAmt(spillG)}**` : "")];
+      if (f3.length) s.push(`ช่วง 3 เดือนแรก คือ${exnMonFull(f3[0].key)}ถึง${exnMonFull(f3[f3.length - 1].key)} คาดว่าจะได้รับสุทธิรวม **${exnSA(f3n)}**`);
+      if (zero.length) s.push(`เดือนที่ยังไม่มีใบแจ้งหนี้กำหนดรับเลย คือ${exnAnd(zero)} !!ถ้าไม่มีงานส่งมอบเพิ่ม เดือนเหล่านี้จะไม่มีเงินจากโครงการเข้า!!`);
+      if (spill && spP > 0) s.push(`${exnP(spP)} ของยอดทั้งหมดยังไม่กำหนดเดือน` + (spP >= 40 ? " แปลว่า**ต้องกำหนดแผนส่งงานและวันวางบิล** จึงจะเห็นเงินเข้ารายเดือนชัดขึ้น" : ""));
+      F["wr2.chart"] = { lead: 1, say: s,
+        script: `ในกราฟรายเดือน ใบแจ้งหนี้ที่ระบุวันคาดรับไว้กระจายอยู่ใน ${dated.filter(m => m.inv > 0.5).length} เดือน รวม ${exnAmt(datedInv)}` +
+          (spill && spillG > 0.5 ? ` ส่วนแท่งที่ยังไม่กำหนดเดือนรวม **${exnAmt(spillG)}** ซึ่งเป็น` + exnAnd([spill.signed > 0.5 ? "งานระหว่างก่อสร้าง" : "", spill.unsigned > 0.5 ? "งานรอลงนาม" : "",
+            spill.inv > 0.5 ? "ใบแจ้งหนี้ที่ยังไม่ระบุวันหรือเลยวันคาดรับ" : ""].filter(Boolean)) : "") };
+    }
+
+    {
+      const dP = exnShare(Math.abs(+Tt.debt || 0), grossAll), m0 = dated.find(m => m.key === String(d.asOf || "").slice(0, 7)) || null;   // ★ BIO: ตารางรายเดือนไม่ได้เริ่มที่เดือนปัจจุบันเสมอ
+      const s = [`ตารางรายละเอียดรวมเงินใช้ได้สุทธิ **${exnSA(netAll)}**` + (Math.abs(+Tt.debt || 0) > 0.5 ? " หลังหักภาระหนี้" : "")];
+      if (Math.abs(+Tt.debt || 0) > 0.5) s.push(`ภาระหนี้ที่ต้องหักคิดเป็น ${exnP(dP)} ของยอดรวม` + (dP >= 15 ? " !!ส่วนหนึ่งของเงินที่รับจึงต้องนำไปชำระหนี้ก่อน!!" : " **เงินส่วนใหญ่จึงเป็นของบริษัทใช้ได้เอง**"));
+      if (m0) s.push(`เฉพาะเดือน${exnMonFull(m0.key)}ซึ่งเป็นเดือนปัจจุบัน คาดว่าจะได้ใช้สุทธิ ${exnSA(m0.net)} หรือ ${m0.pct || 0}% ของทั้งหมด`);
+      F["wr2.table"] = { lead: 1, say: s,
+        script: "ตารางรายละเอียดรวมทั้งสิ้น " + [Math.abs(+Tt.invIssued || 0) > 0.5 ? `ใบแจ้งหนี้ยกมา ${exnAmt(Tt.invIssued)}` : "", Math.abs(+Tt.signed || 0) > 0.5 ? `งานที่ลงนามแล้ว ${exnAmt(Tt.signed)}` : "",
+          Math.abs(+Tt.unsigned || 0) > 0.5 ? `งานที่ยังไม่ลงนาม ${exnAmt(Tt.unsigned)}` : ""].filter(Boolean).join(" ") +
+          (Math.abs(+Tt.debt || 0) > 0.5 ? ` หักภาระหนี้ ${exnAmt(Tt.debt)} เหลือเงินใช้ได้สุทธิ **${exnSA(netAll)}**` : ` รวมเป็นเงินใช้ได้สุทธิ **${exnSA(netAll)}** ไม่มีภาระหนี้ที่ต้องหัก`) };
+    }
+
+    {
+      const recs = [];
+      if (zero.length) recs.push(`เตรียมแผนเงินสดสำหรับ${exnAnd(zero)} ซึ่งยังไม่มีเงินจากโครงการกำหนดเข้า`);
+      if (spP >= 40) recs.push("ให้ฝ่ายโครงการกำหนดเดือนส่งงานและวันวางบิลของงานระหว่างก่อสร้าง เพื่อให้เห็นเงินเข้ารายเดือนชัดขึ้น");
+      if (UN.count && tu.length && (unP >= 30 || tu3P >= 60)) recs.push(`เร่งติดตามการลงนามสัญญาของ${exnAnd(tu.slice(0, 2).map(p => exnNm(p.name)))} ซึ่งเป็นก้อนใหญ่ของงานรอลงนาม`);
+      if (IV.issueCount) recs.push(`แก้เอกสารใบแจ้งหนี้ที่ติดปัญหา ${IV.issueCount} ใบ เพื่อให้กลับเข้ารอบรับเงิน`);
+      recs.push("ทบทวนประมาณการนี้ทุกเดือน เพื่อให้ตัวเลขตามความคืบหน้าของงานจริง");
+      F["wr2.close"] = {
+        script: `สรุปประมาณการรับเงินทั้งปี${sc} จากโครงการที่มีอยู่คาดว่าจะได้รับ ` +
+          (Math.abs(+Tt.debt || 0) > 0.5 ? `${exnAmt(G)} หลังหักภาระหนี้เหลือใช้ได้ **${exnSA(netAll)}**` : `**${exnAmt(G)}**`) +
+          (!(UN.value > 0.5) ? " ทั้งหมดเป็นงานที่ลงนามแล้ว" : ` โดยเป็นงานที่ลงนามแล้ว ${exnP(sgP)}`) + " จากตัวเลขเหล่านี้ จึงมีข้อเสนอดังนี้",
+        say: exnOpsClose(sgP >= 60 ? "โดยสรุป **ประมาณการทั้งปีมีน้ำหนัก** เพราะส่วนใหญ่มาจากงานที่ลงนามแล้ว" : "โดยสรุป !!ประมาณการทั้งปียังขึ้นกับงานที่รอลงนามค่อนข้างมาก!!",
+          recs, "ขอจบส่วนประมาณการรับเงินทั้งปีไว้เท่านี้ ต่อไปเป็น Weekly Forecast"),
+        prompts: ["เรื่องที่ขอให้ผู้บริหารพิจารณา"] };
+    }
+    return F;
+  }
+
+  /* Weekly Forecast (#cashflow) — d จาก CashFlowDashboard (ค่าหลัง override เหมือนที่จอโชว์) */
+  function exnWfDrafts(d){
+    const F = {};
+    const m = +d.m || 1, mon = EXN_MON_FULL[m - 1], nextMon = EXN_MON_FULL[m % 12], yrTh = (+d.y || 0) + 543;
+    const W = d.weeks || [], nw = +d.now || 0, wk = W[nw] || {}, cur = !!d.cur;
+    const dim = new Date(+d.y, m, 0).getDate() || 30, day = cur ? (+String(d.today || "").slice(8, 10) || 1) : dim;
+    const el = cur ? day / dim * 100 : 100;
+    const K = d.kpi || {}, Z2 = { plan: 0, actual: 0 }, iv = K.iv || Z2, ln = K.loan || Z2, ox = K.out || Z2;
+    const P = d.plan || {}, PO = P.out || {};
+    const inAll = (+P.inCur || 0) + (+P.inRest || 0), outAll = (+P.outCur || 0) + (+P.outRest || 0);
+    const netCur = +d.netCur || 0, netMon = +d.netMonth || 0;
+    const restLbl = d.last ? `เดือน${nextMon}` : ` ${Math.max(0, W.length - nw - 1)} สัปดาห์ที่เหลือ`;   // ขึ้นต้นเว้นวรรค: "ส่วน 4 สัปดาห์ที่เหลือ"
+    const endTxt = v => v < -0.5 ? `!!ติดลบ ${exnAmt(v)}!!` : `เหลือ **${exnAmt(v)}**`;
+    const ivPct = exnShare(iv.actual, iv.plan), oxPct = exnShare(ox.actual, ox.plan);
+    const ivBehind = cur && iv.plan > 0 && ivPct < el - 5;
+    // ติดตามรายสัปดาห์ (หัวข้อ 02) — สัปดาห์ที่ผ่านแล้ว จ่ายเกิน/ต่ำกว่าแผน + รายจ่ายนอกแผน
+    const TR = d.track || [];
+    // หน้าเว็บนับสัปดาห์ที่ 1 เป็น "สัปดาห์นี้" เมื่อเลือกเดือนอื่น → บทพูดใช้ความจริง: เดือนที่ผ่านไปแล้ว = ผ่านทุกสัปดาห์ · เดือนข้างหน้า = ยังไม่มาทุกสัปดาห์
+    const ymSel = `${+d.y || 0}-${String(m).padStart(2, "0")}`, ymNow = String(d.today || "").slice(0, 7);
+    const mPast = !cur && !!ymNow && ymSel < ymNow, mFut = !cur && !!ymNow && ymSel > ymNow;
+    const past = mPast ? TR : mFut ? [] : TR.filter(t => t.status === "past"), upto = mPast ? TR : mFut ? [] : TR.filter(t => t.status !== "future"), fut = mPast ? [] : mFut ? TR : TR.filter(t => t.status === "future");
+    const futPlan = fut.reduce((s, t) => s + t.planT, 0);
+    const over = past.filter(t => t.planT > 0 ? t.actualT > t.planT * 1.05 && t.actualT - t.planT > 1000 : t.actualT > 1000);
+    const under = past.filter(t => t.planT > 1000 && t.actualT < t.planT * 0.95);
+    const unpl = [1, 2, 3, 4].map(c => ({ c, v: upto.reduce((s, t) => s + ((t.plan[c - 1] || 0) < 0.5 ? (t.actual[c - 1] || 0) : 0), 0) })).filter(x => x.v > 1000);
+    const drv = over.map(t => { let b = 0, bv = 0; [0, 1, 2, 3].forEach(k => { const g = (t.actual[k] || 0) - (t.plan[k] || 0); if (g > bv) { bv = g; b = k + 1; } }); return { t, b, bv }; });
+    const topOver = drv.length ? drv.reduce((a, b) => b.bv > a.bv ? b : a) : null;
+
+    F["wf.brief"] = { lead: 1,
+      script: `ต่อไปเป็น Weekly Forecast เดือน${mon} ${yrTh}` + (cur && wk.label ? ` ตอนนี้อยู่ในสัปดาห์ที่ ${nw + 1} คือวันที่ ${wk.from} ถึง ${wk.to} ${mon}` : "") +
+        ` หน้านี้ดูว่าเงินสดจะพอจ่ายในแต่ละสัปดาห์หรือไม่ โดยเริ่มจากเงินที่มีอยู่ บวกเงินที่คาดว่าจะรับ แล้วหักรายจ่ายตามแผน` +
+        (cur ? ` ตอนนี้มีเงินใช้ได้ **${exnSA(d.avail)}**` : "") + ` และคาดว่าปลายงวดจะ${endTxt(netMon)}`,
+      say: [
+        `ประมาณการปลายงวดของเดือน${mon} ` + (netMon < -0.5 ? `!!ติดลบ ${exnAmt(netMon)}!!` : `อยู่ที่ **${exnAmt(netMon)}**`),
+        netMon < -0.5 ? `ประเด็นสำคัญคือ!!ถ้าเป็นไปตามแผน เงินจะไม่พอจ่ายราว ${exnAmt(netMon)}!! ต้องหาเงินเข้าเพิ่มหรือเลื่อนรายจ่ายบางส่วน`
+          : netCur < -0.5 ? `ประเด็นสำคัญคือ!!ปลายสัปดาห์นี้เงินจะติดลบชั่วคราว ${exnAmt(netCur)}!! ก่อนที่เงินรับช่วงหลังจะเข้ามาเติม`
+          : `ประเด็นสำคัญคือ**เงินยังพอจ่ายตามแผน** ทั้งสัปดาห์นี้และ${d.last ? "เดือนถัดไป" : "ทั้งเดือน"}`,
+        ivBehind ? `แต่!!เงินรับจากโครงการยังเข้าช้ากว่าแผน!! ซึ่งจะกระทบยอดปลายงวดถ้ายังเข้าไม่ได้` : "",
+      ].filter(Boolean) };
+
+    {
+      const bf = +d.bf || 0, av = +d.avail || 0, df = av - bf;
+      const s = [cur ? `เงินใช้ได้ ณ วันนี้อยู่ที่ **${exnSA(av)}**` : `เงินใช้ได้ยกมาต้นเดือนอยู่ที่ **${exnSA(bf)}**`,
+        (cur ? "ทั้งสองตัวเลข" : "ตัวเลขนี้") + "เป็นเงินที่ใช้ได้จริง คือหักเงินที่ถูกกันไว้ในบัญชีออกแล้ว"];
+      if (cur && Math.abs(bf) > 1) s.push(Math.abs(df) < Math.abs(bf) * 0.05 ? "เงินใช้ได้ตอนนี้**ใกล้เคียงกับต้นเดือน**"
+        : `ตั้งแต่ต้นเดือน เงินใช้ได้${df > 0 ? `**เพิ่มขึ้นราว ${exnAmt(df)}**` : `!!ลดลงราว ${exnAmt(df)}!!`}`);
+      if (cur && outAll > 0.5) s.push(av >= outAll ? `เงินที่มีอยู่ตอนนี้**พอจ่ายรายจ่ายตามแผนที่เหลือ ${exnAmt(outAll)} ได้ทั้งหมด** แม้ยังไม่มีเงินรับเข้ามาเพิ่ม`
+        : `เงินที่มีอยู่ตอนนี้ครอบคลุมรายจ่ายตามแผนที่เหลือ ${exnAmt(outAll)} ได้ ${exnP(Math.max(0, exnShare(av, outAll)))} !!ส่วนที่เหลือต้องรอเงินรับเข้ามาเติม!!`);
+      F["wf.cash"] = { lead: 1, say: s,
+        script: `เริ่มจากเงินสด ต้นเดือน${mon}มีเงินใช้ได้ยกมา ${exnSA(bf)}` + (cur ? ` และ ณ วันนี้มีเงินใช้ได้ **${exnSA(av)}**` : "") };
+    }
+
+    {
+      const s = [(iv.plan > 0.5 ? `รับเงินโครงการได้แล้ว ${exnP(ivPct)} ของแผน` : `รับเงินโครงการ ${exnAmt(iv.actual)} โดยไม่ได้ตั้งแผนรับไว้`) +
+        (ox.plan > 0.5 ? ` และจ่ายค่าใช้จ่ายไปแล้ว ${exnP(oxPct)} ของแผน` : ` และจ่ายค่าใช้จ่าย ${exnAmt(ox.actual)} โดยไม่ได้ตั้งแผนจ่ายไว้`)];
+      if (cur) s.push(`เดือนนี้ผ่านไปแล้ว ${exnP(el)}` + (iv.plan > 0 ? (ivBehind ? ` !!การรับเงินยังช้ากว่าจังหวะ!! ยังขาดจากแผนอีก ${exnAmt(Math.max(0, iv.plan - iv.actual))}` : " การรับเงิน**เป็นไปตามจังหวะ**") : ""));
+      else if (iv.plan > 0) s.push(ivPct >= 95 ? "ทั้งเดือนรับเงินได้**ตามแผน**" : `ทั้งเดือน!!รับเงินได้ต่ำกว่าแผน ${exnAmt(iv.plan - iv.actual)}!!`);
+      if (ox.plan > 0) s.push(oxPct > el + 10 ? "ส่วนรายจ่าย!!ใช้ไปเร็วกว่าจังหวะของเดือน!! ควรดูว่ามีรายการนอกแผนหรือไม่"
+        : oxPct < el - 10 ? (cur ? "ส่วนรายจ่ายจ่ายไปช้ากว่าจังหวะ ซึ่งอาจเป็นรายการที่รอจ่ายช่วงปลายเดือน **ควรเตรียมเงินไว้ให้พอ**" : `ส่วนรายจ่ายจ่ายจริงต่ำกว่าแผน ${exnAmt(ox.plan - ox.actual)}`)
+        : "ส่วนรายจ่าย**เป็นไปตามจังหวะของเดือน**");
+      if (ln.plan > 0.5 && ln.actual < ln.plan - 0.5) s.push(`เงินกู้ตามแผน ${exnAmt(ln.plan)} เบิกแล้ว ${exnP(exnShare(ln.actual, ln.plan))} ยังรอเบิกอีก ${exnAmt(ln.plan - ln.actual)}`);
+      F["wf.kpi"] = { lead: 1, say: s.slice(0, 5),
+        script: "สำหรับแผนเทียบกับที่เกิดขึ้นจริงของเดือนนี้ " +
+          (iv.plan > 0.5 ? `รับเงินโครงการตามแผน ${exnAmt(iv.plan)} รับจริงแล้ว ${exnAmt(iv.actual)} คิดเป็น **${exnP(ivPct)}**` : iv.actual > 0.5 ? `ไม่ได้ตั้งแผนรับเงินโครงการไว้ แต่รับจริง ${exnAmt(iv.actual)}` : "ยังไม่มีทั้งแผนและเงินรับจากโครงการ") +
+          (ln.plan > 0.5 || ln.actual > 0.5 ? ` เงินกู้ตามแผน ${exnAmt(ln.plan)} เบิกแล้ว ${exnAmt(ln.actual)}` : "") +
+          (ox.plan > 0.5 ? ` และค่าใช้จ่าย 4 หมวดตามแผน ${exnAmt(ox.plan)} จ่ายจริงแล้ว ${exnAmt(ox.actual)} คิดเป็น **${exnP(oxPct)}**` : ox.actual > 0.5 ? ` และไม่ได้ตั้งแผนค่าใช้จ่าย 4 หมวดไว้ แต่จ่ายจริง ${exnAmt(ox.actual)}` : " ส่วนค่าใช้จ่าย 4 หมวดยังไม่มีทั้งแผนและการจ่าย") };
+    }
+
+    {
+      const s = [`คาดการณ์คงเหลือปลายงวด ` + (netMon < -0.5 ? `!!ติดลบ ${exnAmt(netMon)}!!` : `**${exnAmt(netMon)}**`)];
+      if (netMon < -0.5) s.push(`หมายความว่า!!เงินจะไม่พอจ่ายราว ${exnAmt(netMon)}!! ทางเลือกคือ**เร่งรับเงินจากใบแจ้งหนี้ที่ถึงกำหนด** เลื่อนรายจ่ายที่เลื่อนได้ หรือเบิกวงเงินกู้เพิ่ม`);
+      else {
+        // กันชน = ยอดปลายงวดพอจ่ายรายจ่าย 4 หมวด (ระดับเดือนนี้ · แผนหรือจ่ายจริงที่สูงกว่า) ได้อีกนานเท่าไร
+        const mCost = Math.max(+ox.plan || 0, +ox.actual || 0), covM = mCost > 0 ? netMon / mCost : null, covW = covM != null ? covM * (W.length || 4) : null;
+        s.push("หมายความว่า**เงินพอจ่ายตามแผน**" + (covM == null ? "" : covM >= 2 ? ` และยังพอจ่ายรายจ่าย 4 หมวดในระดับเดือนนี้ได้อีกราว ${covM >= 10 ? Math.round(covM) : Math.round(covM * 10) / 10} เดือน`
+          : ` และยังพอจ่ายรายจ่าย 4 หมวดในระดับเดือนนี้ได้อีกราว ${Math.round(covW * 10) / 10} สัปดาห์` + (covW < 2 ? " !!ถือว่ากันชนค่อนข้างบาง!!" : "")));
+      }
+      if (inAll > 0.5 && inAll > Math.max(0, +P.bf || 0)) s.push(`ผลนี้ขึ้นกับเงินที่คาดว่าจะรับ ${exnAmt(inAll)} ซึ่ง!!ถ้ารับไม่ได้ตามแผน ยอดปลายงวดจะลดลงเท่ากัน!!`);
+      s.push(d.last ? `ตัวเลขนี้รวมประมาณการของเดือน${nextMon}แล้ว เพราะตอนนี้เป็นสัปดาห์สุดท้ายของเดือน` : `ตัวเลขนี้นับถึงสิ้นเดือน${mon}`);
+      F["wf.end"] = { lead: 1, say: s,
+        script: `เมื่อรวมทั้งหมด ${cur ? "เงินใช้ได้ตอนนี้" : "เงินยกมาในตาราง"} ${exnSA(P.bf)} บวกเงินที่คาดว่าจะรับ ${exnAmt(inAll)} หักรายจ่ายตามแผน ${exnAmt(outAll)} คาดว่าปลายงวดจะ${endTxt(netMon)}` };
+    }
+
+    {
+      const ivc = P.iv || { cur: 0, rest: 0 }, lnc = P.loan || { cur: 0, rest: 0 };
+      const s = [`เงินที่คาดว่าจะรับสัปดาห์นี้ ${exnAmt(P.inCur)} และ${restLbl} ${exnAmt(P.inRest)}`];
+      if (!(+P.inCur > 0.5)) s.push("!!สัปดาห์นี้ยังไม่มีเงินรับตามแผน!! รายจ่ายของสัปดาห์นี้จึงต้องใช้เงินที่มีอยู่");
+      s.push("ยอดรับในตารางนับเฉพาะส่วนที่ยังไม่เข้า เพราะเงินที่รับแล้ว**รวมอยู่ในยอดยกมาแล้ว**");
+      if (d.last) s.push(`เนื่องจากเป็นสัปดาห์สุดท้ายของเดือน คอลัมน์ถัดไปจึงเป็นประมาณการของเดือน${nextMon} โดยฝั่งรับใช้ยอดเดียวกับใบแจ้งหนี้คงค้างใน War Room`);
+      F["wf.planIn"] = { lead: 1, say: s,
+        script: `ในตารางประมาณการรายสัปดาห์ สัปดาห์นี้คือสัปดาห์ที่ ${nw + 1} มีเงินยกมา ${exnSA(P.bf)} คาดว่าจะรับเงินโครงการ ${exnAmt(ivc.cur)}` + (lnc.cur > 0.5 ? ` และเงินกู้ ${exnAmt(lnc.cur)}` : "") +
+          ` ส่วน${restLbl}คาดว่าจะรับเงินโครงการอีก ${exnAmt(ivc.rest)}` + (lnc.rest > 0.5 ? ` และเงินกู้ ${exnAmt(lnc.rest)}` : "") };
+    }
+
+    {
+      const cats = [1, 2, 3, 4].map(c => ({ c, cur: +((PO[c] || {}).cur) || 0, rest: +((PO[c] || {}).rest) || 0 }));
+      const curParts = cats.filter(x => x.cur > 0.5).map(x => `${EXN_OPS_CAT[x.c]} ${exnAmt(x.cur)}`);
+      const big = cats.reduce((a, b) => (b.cur + b.rest) > (a.cur + a.rest) ? b : a);
+      const modeTxt = d.mode === "pv" ? "รายจ่ายของสัปดาห์นี้ใช้ยอดใบสำคัญจ่ายที่ตัดไว้แล้ว" : d.mode === "apPlan" ? "รายจ่ายของสัปดาห์นี้ใช้แผนจ่ายเจ้าหนี้ที่เลือกไว้" : "รายจ่ายในตารางเป็นประมาณการส่วนที่ยังไม่ได้จ่าย";
+      const s = [`รายจ่ายตามแผนสัปดาห์นี้ ${exnAmt(P.outCur)} และ${restLbl} ${exnAmt(P.outRest)}`];
+      if (outAll > 0.5) s.push(`หมวดที่ใหญ่ที่สุดคือ**${EXN_OPS_CAT[big.c]}** ราว ${exnAmt(big.cur + big.rest)} หรือ ${exnP(exnShare(big.cur + big.rest, outAll))} ของรายจ่ายที่เหลือ`);
+      s.push(netCur < -0.5 ? "!!ปลายสัปดาห์นี้เงินจะติดลบ!! ต้องจัดลำดับการจ่าย หรือหาเงินเข้าก่อนสิ้นสัปดาห์" : `ปลายสัปดาห์นี้**ยังมีเงินเหลือ ${exnAmt(netCur)}** ยกไปใช้ช่วงถัดไป`);
+      s.push(modeTxt + (d.mode !== "remaining" && d.scope === "week" ? " โดยนับเฉพาะสัปดาห์นี้" : ""));
+      F["wf.planOut"] = { lead: 1, say: s,
+        script: `ด้านรายจ่าย สัปดาห์นี้ตามแผน ${exnAmt(P.outCur)}` + (curParts.length > 1 ? ` แยกเป็น${exnAnd(curParts)}` : "") + ` และ${restLbl}อีก ${exnAmt(P.outRest)} ทำให้ปลายสัปดาห์นี้คาดว่าจะ${endTxt(netCur)} และปลายงวด${endTxt(netMon)}` };
+    }
+
+    {
+      const upP = upto.reduce((s, t) => s + t.planT, 0), upA = upto.reduce((s, t) => s + t.actualT, 0);
+      const s = [mFut ? "เดือนนี้ยังไม่ถึง จึงยังไม่มีการจ่ายจริงให้ติดตาม" : (mPast ? "ทั้งเดือน" : "ตั้งแต่ต้นเดือนถึงสัปดาห์นี้") + ` แผนจ่าย ${exnAmt(upP)} จ่ายจริง ${exnAmt(upA)}` +
+        (fut.length && futPlan > 0.5 ? ` ส่วนสัปดาห์ที่ยังมาไม่ถึงมีแผนจ่ายอีก ${exnAmt(futPlan)}` : "")];
+      if (over.length) s.push(`!!สัปดาห์ที่ ${exnAnd(over.map(t => String(t.i + 1)))} จ่ายเกินแผน!!` + (topOver && topOver.b ? ` ส่วนใหญ่มาจาก${EXN_OPS_CAT[topOver.b]}ในสัปดาห์ที่ ${topOver.t.i + 1} ที่เกินแผนราว ${exnAmt(topOver.bv)}` : ""));
+      if (under.length) s.push(`สัปดาห์ที่ ${exnAnd(under.map(t => String(t.i + 1)))} จ่ายต่ำกว่าแผน ซึ่งอาจเป็นรายการที่เลื่อนไปจ่ายภายหลัง **ควรดูว่ายังต้องจ่ายอยู่หรือไม่**`);
+      if (unpl.length) s.push(`มีรายจ่ายที่ไม่อยู่ในแผนของ${exnAnd(unpl.map(x => EXN_OPS_CAT[x.c]))} รวมราว !!${exnAmt(unpl.reduce((a, x) => a + x.v, 0))}!!`);
+      if (past.length && !over.length && !under.length) s.push("**ทุกสัปดาห์ที่ผ่านมาจ่ายใกล้เคียงกับแผน**");
+      F["wf.weeks"] = { lead: 1, say: s.slice(0, 5),
+        script: "ส่วนการติดตามจ่ายจริงรายสัปดาห์ " + (upto.length ? exnAnd(upto.map(t => `สัปดาห์ที่ ${t.i + 1} ` + (t.planT > 0.5 ? `แผน ${exnAmt(t.planT)} ` + (t.actualT > 0.5 ? `จ่ายจริง ${exnAmt(t.actualT)}` : "ยังไม่มีการจ่าย")
+          : t.actualT > 0.5 ? `ไม่ได้ตั้งแผนไว้ แต่จ่ายจริง ${exnAmt(t.actualT)}` : "ไม่มีแผนและไม่มีการจ่าย"))) : "ยังไม่มีสัปดาห์ที่ผ่านมา") +
+          (fut.length && futPlan > 0.5 ? ` ส่วนสัปดาห์ที่ยังมาไม่ถึงมีแผนจ่ายอีก ${exnAmt(futPlan)}` : "") };
+    }
+
+    {
+      const g = d.grand || Z2, gp = exnShare(g.actual, g.plan), rem = Math.max(0, g.plan - g.actual);
+      const s = [`จ่ายจริงสะสมทั้งเดือน **${exnAmt(g.actual)}**` + (g.plan > 0.5 ? ` หรือ ${exnP(gp)} ของแผน` : " โดยไม่ได้ตั้งแผนไว้")];
+      if (g.plan > 0) {
+        if (g.actual > g.plan) s.push(`!!จ่ายเกินแผนทั้งเดือนแล้วราว ${exnAmt(g.actual - g.plan)}!!`);
+        else if (cur) s.push(`เทียบกับเวลาที่ผ่านไป ${exnP(el)} ของเดือน การใช้เงิน` + (gp > el + 10 ? "!!เร็วกว่าแผน!!" : gp < el - 10 ? "**ช้ากว่าแผน** ซึ่งอาจเป็นเพราะรายการไปกองอยู่ปลายเดือน !!ควรเตรียมเงินสำหรับช่วงปลายเดือนไว้!!" : "**เป็นไปตามแผน**"));
+      }
+      F["wf.grand"] = { lead: 1, say: s,
+        script: `รวมทั้งเดือน จ่ายจริงสะสมแล้ว **${exnAmt(g.actual)}**` + (g.plan > 0.5 ? ` จากแผนทั้งเดือน ${exnAmt(g.plan)} คิดเป็น ${exnP(gp)}` + (rem > 0.5 ? ` และยังคงเหลือต้องจ่ายตามแผนอีก ${exnAmt(rem)}` : "") : " โดยเดือนนี้ไม่ได้ตั้งแผนจ่ายไว้") };
+    }
+
+    {
+      const recs = [];
+      if (netMon < -0.5) recs.push(`จัดหาเงินเพิ่มราว ${exnAmt(netMon)} ก่อนสิ้นงวด หรือเลื่อนรายจ่ายที่เลื่อนได้ออกไป`);
+      if (netCur < -0.5) recs.push("จัดลำดับการจ่ายของสัปดาห์นี้ เพราะเงินปลายสัปดาห์จะติดลบ");
+      if (ivBehind) recs.push(`เร่งติดตามเงินรับจากโครงการที่ยังขาดจากแผน ${exnAmt(iv.plan - iv.actual)} เพื่อให้เงินเข้าทันรายจ่าย`);
+      if (topOver && topOver.b) recs.push(`ตรวจรายจ่ายที่เกินแผนใน${EXN_OPS_CAT[topOver.b]} ว่าเป็นรายการครั้งเดียวหรือต้องปรับแผนเดือนถัดไป`);
+      if (!recs.length) recs.push("รักษาจังหวะการรับเงินตามแผน เพื่อให้ปลายงวดมีเงินเหลือตามที่คาด");
+      recs.push("ทบทวนประมาณการทุกสัปดาห์ เมื่อเงินรับหรือรายจ่ายเปลี่ยนจากแผน");
+      F["wf.close"] = {
+        script: `สรุป Weekly Forecast เดือน${mon}` + (cur ? ` ตอนนี้มีเงินใช้ได้ ${exnSA(d.avail)}` : "") + ` คาดว่าปลายงวดจะ${endTxt(netMon)} จากตัวเลขเหล่านี้ จึงมีข้อเสนอดังนี้`,
+        say: exnOpsClose(netMon < -0.5 ? "โดยสรุป !!เงินไม่พอจ่ายตามแผน ต้องจัดหาเงินเพิ่มหรือปรับแผนจ่าย!!" : netCur < -0.5 ? "โดยสรุป ทั้งงวดยังพอ แต่!!สัปดาห์นี้ต้องระวังจังหวะการจ่าย!!" : "โดยสรุป **เงินสดพอจ่ายตามแผน**",
+          recs, "ขอจบส่วน Weekly Forecast ไว้เท่านี้"),
+        prompts: ["เรื่องที่ขอให้ผู้บริหารพิจารณา"] };
+    }
+    if (!cur) {   // ดูเดือนอื่น: หน้าเว็บใช้สัปดาห์ที่เลือก (ค่าเริ่มสัปดาห์ที่ 1) แทน "สัปดาห์นี้" → เรียกตามเลขสัปดาห์
+      const wkN = `สัปดาห์ที่ ${nw + 1}`;
+      const fx = t => typeof t !== "string" ? t : t.replace(/สัปดาห์นี้คือสัปดาห์ที่ \d+/g, "เริ่มจาก" + wkN).replace(/ทั้งสัปดาห์นี้และ(ทั้งเดือน|เดือนถัดไป)/g, "ทั้งเดือน")
+        .replace(/สัปดาห์นี้/g, wkN + " ").replace(/ {2,}/g, " ").trim();
+      Object.values(F).forEach(f => { if (f.script) f.script = fx(f.script); if (Array.isArray(f.say)) f.say = f.say.map(fx); });
+    }
+    return F;
+  }
+
+  /* ทะเบียนหน้า: kind → route · ชื่อ · กรอบตามลำดับบนจอ · ตัวร่างคำพูด */
+  const EXN_OPS = {
+    wr1: { route: "warroom1", name: "War Room · รายรับ", drafts: exnWr1Drafts, defs: [
+      { key: "wr1.brief", title: "สรุปภาพรวม (พูดเปิด)" },
+      { key: "wr1.ytd", title: "01 รายรับสะสมประจำปี" },
+      { key: "wr1.month", title: "รับแล้ว + คาดรับเพิ่ม = ประมาณการรับเดือนนี้" },
+      { key: "wr1.week", title: "02 คาดรับเพิ่มรายสัปดาห์ในเดือนนี้" },
+      { key: "wr1.outstanding", title: "03 ใบแจ้งหนี้คงค้าง · คาดรับเดือนถัดไป" },
+      { key: "wr1.wip", title: "04 งานระหว่างก่อสร้าง" },
+      { key: "wr1.close", title: "ปิดท้าย: สรุปและข้อเสนอ" },
+    ] },
+    wr2: { route: "warroom2", name: "War Room · รายปี", drafts: exnWr2Drafts, defs: [
+      { key: "wr2.brief", title: "สรุปภาพรวม (พูดเปิด)" },
+      { key: "wr2.hero", title: "มูลค่าโครงการที่คาดว่าจะได้รับทั้งหมด" },
+      { key: "wr2.unsigned", title: "1.1 โครงการที่รอลงนามสัญญา" },
+      { key: "wr2.signed", title: "1.2 โครงการที่ลงนามแล้ว" },
+      { key: "wr2.chart", title: "ประมาณการรับเงินรายเดือน (กราฟ)" },
+      { key: "wr2.table", title: "ตารางประมาณการรับเงินรายเดือน" },
+      { key: "wr2.close", title: "ปิดท้าย: สรุปและข้อเสนอ" },
+    ] },
+    wf: { route: "cashflow", name: "Weekly Forecast", drafts: exnWfDrafts, defs: [
+      { key: "wf.brief", title: "สรุปภาพรวม (พูดเปิด)" },
+      { key: "wf.cash", title: "เงินสดยกมา (B/F) · ใช้ได้ปัจจุบัน" },
+      { key: "wf.kpi", title: "แผนเทียบจริง: รับเงิน · เงินกู้ · ค่าใช้จ่าย" },
+      { key: "wf.end", title: "คาดการณ์คงเหลือปลายงวด" },
+      { key: "wf.planIn", title: "01 ประมาณการรายสัปดาห์ · เงินเข้า" },
+      { key: "wf.planOut", title: "01 ประมาณการรายสัปดาห์ · เงินออกและคงเหลือ" },
+      { key: "wf.weeks", title: "02 ติดตามจ่ายจริงรายสัปดาห์" },
+      { key: "wf.grand", title: "จ่ายจริงสะสมทั้งเดือน" },
+      { key: "wf.close", title: "ปิดท้าย: สรุปและข้อเสนอ" },
+    ] },
+  };
+  function exnOpsByRoute(r){ return Object.keys(EXN_OPS).find(k => EXN_OPS[k].route === r) || ""; }
+
 
   /* ---------- state + โหลด/บันทึกโน้ต ----------
      ★ BIO: โน้ตอยู่ตาราง Supabase execNotes ({id,data}) — โหลดทั้งตารางครั้งเดียว (ตารางเล็ก) แล้วแบ่งตาม period
@@ -1093,6 +1536,16 @@
         defs: exnFrameDefs().map(f => Object.assign({ group: exnTabLabel(f.tab) }, f)),
         scopeLbl: edScopeLabel(ctx.mf),
         noDraftMsg: `ช่วงเวลานี้ยังไม่มีข้อมูลให้ร่างคำพูด · พิมพ์โน้ตของช่วงนี้ได้` };
+    }
+    if (EXN_OPS[ctx.kind]) {   // War Room รายรับ / รายปี / Weekly Forecast
+      const op = EXN_OPS[ctx.kind];
+      let drafts = null;
+      try { drafts = op.drafts(S.fin[ctx.kind] || {}); } catch (e) { console.warn("exnOpsDrafts", ctx.kind, e); }
+      return { period: ctx.period, drafts,
+        // ★ BIO: แสดงเฉพาะกรอบที่มีบนหน้า — War Room รายปีของ BIO ยังไม่มีตัวเลขรายเดือน จึงไม่มีกรอบกราฟ/ตาราง (wr2.chart · wr2.table)
+        defs: op.defs.filter(f => !EXN.scope || exnFindFrame(f.key)).map(f => Object.assign({ group: op.name }, f)),
+        scopeLbl: ctx.label || op.name,
+        noDraftMsg: "ยังไม่มีข้อมูลบนหน้านี้ — ระบบจึงยังไม่ร่างคำพูดให้" };
     }
     const which = ctx.kind === "pnl" ? "pnl" : "balance", d = S.fin[which] || {};
     let drafts = null;
@@ -1173,6 +1626,25 @@
     const period = (w === "pnl" ? "pnl:" : "bal:") + (o.period || "none");
     const same = S.ctx && S.ctx.kind === (w === "pnl" ? "pnl" : "bal") && S.ctx.period === period;
     S.ctx = { kind: w === "pnl" ? "pnl" : "bal", period, label: o.label || "" };
+    if (!same) { exnClosePop(); exnCloseMenu(); }
+    else exnRefreshPop();
+    exnLoad();
+    exnRenderFab();
+    exnRenderScript();
+    exnAfterMount();
+    exnPsyMounted();
+  }
+  /* หน้า War Room รายรับ / War Room รายปี / Weekly Forecast — เรียกจาก useEffect ของหน้า (ทุกครั้งที่ตัวเลขเปลี่ยน)
+     kind = wr1 | wr2 | wf (EXN_OPS) · o = { root, period, label, data:{...ค่าที่หน้าคิดแล้ว} } */
+  function exnMountPage(kind, o) {
+    o = o || {};
+    if (!EXN_OPS[kind]) return;
+    if (!exnEnsureRoot(o.root)) { exnPsyMounted(); return; }
+    const S = exnState();
+    S.fin[kind] = o.data || {};
+    const period = kind + ":" + (o.period || "none");
+    const same = S.ctx && S.ctx.kind === kind && S.ctx.period === period;
+    S.ctx = { kind, period, label: o.label || "" };
     if (!same) { exnClosePop(); exnCloseMenu(); }
     else exnRefreshPop();
     exnLoad();
@@ -1627,6 +2099,7 @@
     const inSc = sc => !sc || String(key || "").startsWith(sc);
     let pts = (Array.isArray(dr.say) ? dr.say : [dr.say]).filter(Boolean).map(String);
     if(dr.script){
+      if(dr.lead) pts = pts.slice(dr.lead);   // ★ War Room / Weekly Forecast: ข้อแรกเปิดเรื่องด้วยตัวเลขเดียวกับบทพูด → ตัดทิ้ง (แทนกฎ DROP)
       pts = pts.map(s => EXN_TALK_SUB.reduce((t, [re, to, sc]) => inSc(sc) ? t.replace(re, to) : t, s).trim())
         .filter(s => s && !EXN_TALK_DROP.some(r => Array.isArray(r) ? inSc(r[1]) && r[0].test(s) : r.test(s)));
     }
@@ -1696,7 +2169,7 @@
       if(!p){ p = D.createElement("aside"); p.id = "exnScript"; D.body.appendChild(p); }
       if(!C){
         p.innerHTML = `<div class="exn-shd"><span class="exn-badge">✦ บทพูด</span><button type="button" class="exn-pipb" onclick="Exn.exnPipClose()">⤺ กลับเข้าหน้าเว็บ</button></div>
-          <div class="exn-msg" style="margin:12px 14px">หน้านี้ไม่มีบทพูด · เปิดหน้างบกระแสเงินสด งบกำไรขาดทุน หรืองบแสดงฐานะการเงิน แล้วบทพูดจะขึ้นที่นี่เอง</div>`;
+          <div class="exn-msg" style="margin:12px 14px">หน้านี้ไม่มีบทพูด · เปิดหน้างบกระแสเงินสด งบกำไรขาดทุน งบแสดงฐานะการเงิน War Room หรือ Weekly Forecast แล้วบทพูดจะขึ้นที่นี่เอง</div>`;
         window._exnPipEmpty = true;
         return;
       }
@@ -1763,14 +2236,19 @@
      ★ POG: งบกระแสเงินสด (ทุกกรอบทุกแท็บ) → งบกำไรขาดทุน → งบแสดงฐานะการเงิน · เฉพาะหน้าที่บัญชีนี้เปิดได้ (WTPAuth)
      ★ ข้ามหน้า = จำกรอบที่จะไปไว้ (_exnPendingGo) แล้ว exnAfterMount พาไปหลังหน้าใหม่วาดเสร็จ
      ★ กรอบที่ไม่มีบนหน้า (เช่น ไม่มีงบประมาณ / ไม่มีคะแนน) ข้ามไปเอง */
-  const EXN_DECK_PAGES = [["cashflow_present", "งบกระแสเงินสด"], ["pnl", "งบกำไรขาดทุน"], ["balance_sheet", "งบแสดงฐานะการเงิน"]];
+  const EXN_DECK_PAGES = [["cashflow_present", "งบกระแสเงินสด"], ["pnl", "งบกำไรขาดทุน"], ["balance_sheet", "งบแสดงฐานะการเงิน"],
+    ["warroom1", "War Room รายรับ"], ["warroom2", "War Room รายปี"], ["cashflow", "Weekly Forecast"]];
+  /* ★ 2026-12-08: ปุ่มข้ามหน้าวนในชุดของหน้าที่เปิดอยู่ — ชุดงบ 3 หน้า (เดิม) · ชุด War Room → Weekly Forecast (ใหม่) */
+  const EXN_DECKS = [["cashflow_present", "pnl", "balance_sheet"], ["warroom1", "warroom2", "cashflow"]];
   function exnCanPage(r){ try{ return !window.WTPAuth || typeof window.WTPAuth.canViewPage !== "function" || window.WTPAuth.canViewPage(r); }catch(e){ return true; } }
-  function exnCtxRoute(){ const k = EXN.ctx && EXN.ctx.kind; return k === "exec" ? "cashflow_present" : k === "pnl" ? "pnl" : k === "bal" ? "balance_sheet" : ""; }
+  function exnCtxRoute(){ const k = EXN.ctx && EXN.ctx.kind; return k === "exec" ? "cashflow_present" : k === "pnl" ? "pnl" : k === "bal" ? "balance_sheet" : (k && EXN_OPS[k] ? EXN_OPS[k].route : ""); }
   function exnDeck(){
-    const out = [];
-    EXN_DECK_PAGES.forEach(([r]) => {
+    const out = [], curT = exnCtxRoute();
+    (EXN_DECKS.find(dk => dk.includes(curT)) || EXN_DECKS[0]).forEach(r => {
       if(!exnCanPage(r)) return;
+      const ok = exnOpsByRoute(r);
       if(r === "cashflow_present") exnFrameDefs().forEach(f => out.push({ tool:r, key:f.key, tab:f.tab, title:f.title }));
+      else if(ok) EXN_OPS[ok].defs.forEach(f => out.push({ tool:r, key:f.key, title:f.title }));
       else exnFinFrameDefs(r === "pnl" ? "pnl" : "balance").forEach(f => out.push({ tool:r, key:f.key, title:f.title }));
     });
     return out;
@@ -1790,7 +2268,7 @@
   }
   function exnDeckNavHtml(){
     const nx = exnDeckTarget(1), pv = exnDeckTarget(-1), curT = exnCtxRoute();
-    const pageName = t => (EXN_DECK_PAGES.find(p => p[0] === t) || ["", ""])[1];
+    const pageName = t => { const n = (EXN_DECK_PAGES.find(p => p[0] === t) || ["", ""])[1]; return (/^[A-Za-z]/.test(n) ? " " : "") + n; };   // "ไปหน้า War Room รายปี"
     const esc2 = s => (typeof esc === "function" ? esc(s) : String(s));
     const lbl = !nx ? "จบแล้ว" : (nx.tool !== curT ? "ไปหน้า" + pageName(nx.tool) : nx.title);
     return `<div class="exn-nav"><button type="button" class="pv" ${pv ? "" : "disabled"} onclick="Exn.exnDeckStep(-1)" title="${pv ? esc2(pv.tool !== curT ? "กลับหน้า" + pageName(pv.tool) : pv.title) : ""}">‹ ก่อน</button>
@@ -1917,7 +2395,7 @@
   window.Exn = { exnClosePop, exnEditNote, exnInput, exnOpenFromMenu, exnSave, exnSetTap, exnPsyToggle,
     exnScriptToggle, exnOneToggle, exnScriptGo, exnScriptEdit, exnDeckStep, exnScModeSet,   // แผงบทพูดทั้งหน้า (+ ปุ่มเลือก 3 แบบ)
     exnPipOpen, exnPipClose, exnPipWin, exnScDoc, exnScOpen,   // แยกบทพูดเป็นหน้าต่างลอย (present_sync.js หาแผง/ป้ายแคสผ่าน exnScDoc)
-    exnContext, exnTalk,   // ทดสอบ: Exn.exnContext().drafts = บทพูดของหน้าที่เปิดอยู่ · Exn.exnTalk(drafts[key], key) = ข้อความแบบ "พูดรวมวิเคราะห์"
+    exnContext, exnTalk, exnDeck,   // ทดสอบ: Exn.exnContext().drafts = บทพูดของหน้าที่เปิดอยู่ · Exn.exnTalk(drafts[key], key) = ข้อความแบบ "พูดรวมวิเคราะห์"
     exnBindTargets, exnRenderFab, exnRenderScript };   // ↑ 3 ตัวท้ายให้ present_sync.js (ติดป้ายกรอบบนจอทีวี · ปุ่ม ✦ · ป้ายแคสในแผงบทพูด)
-  window.exnMount = exnMount; window.exnMountFin = exnMountFin; window.exnUnmount = exnUnmount;
+  window.exnMount = exnMount; window.exnMountFin = exnMountFin; window.exnMountPage = exnMountPage; window.exnUnmount = exnUnmount;
 })();

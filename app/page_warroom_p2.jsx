@@ -443,19 +443,72 @@ function WarRoomPage2({ data, setData, toast }) {
     net: m.netUsable,
   }));
 
+  // ★ โหมดนำเสนอ (exec_notes.js · 2026-12-09 ยกจาก Water POG · แบบหน้างบ) — ส่งตัวเลขที่จอโชว์ให้ร่างบทพูด · โผล่เฉพาะบัญชีผู้นำเสนอ
+  //   กรอบ = data-exn บนหัวหน้า / hero / การ์ด 1.1 · 1.2 / กราฟ / ตารางรายเดือน (ชื่อ key ห้ามเปลี่ยน — เป็นกุญแจของโน้ตที่บันทึก)
+  //   ★ BIO: hero / การ์ด 1.1 · 1.2 แก้มือได้ (WTPOverride wr2.*) → อ่านค่าแบบเดียวกับ JSX ด้านล่าง (แก้ที่หนึ่งต้องแก้อีกที่)
+  //   ★ BIO: ส่วนที่ 2 (รายเดือน) ยังเป็นค่าตั้งต้น 0 ทั้งปี (data.monthlyForecast ไม่ได้มาจากฐานข้อมูล) → ไม่มีตัวเลข = ไม่ส่งรายเดือน
+  //     และไม่มีกรอบกราฟ/ตาราง (กรอบปิดท้าย wr2.close ยังอยู่บนตาราง) · วันที่ใช้วันนี้ (meta.asOf / meta.year ของ BIO เป็นค่าตั้งต้น ไม่อัปเดต)
+  const wr2MfHas = (monthlyForecast || []).some(m => Math.abs(m.invIssued || 0) + Math.abs(m.signed || 0) + Math.abs(m.unsigned || 0) + Math.abs(m.debt || 0) > 0.5);
+  const wr2Today = new Date().toISOString().slice(0, 10);
+  const wr2Notes = (() => {
+    const ov = window.WTPOverride;
+    const unsLive = liveCalc.unsigned.value > 0;
+    const unsVal = unsLive ? liveCalc.unsigned.value : ov.resolve('wr2.heroUnsigned', 0);   // = การ์ด 1.1 (ค่าสดก่อน · ไม่มีค่อยใช้ที่กรอกมือ)
+    const unsCnt = unsLive ? liveCalc.unsigned.count : ov.resolve('wr2.heroUnsignedCount', liveCalc.unsigned.count);
+    const heroAuto = ov.resolve('wr2.heroInvForward', liveCalc.invForward.value) + ov.resolve('wr2.heroWip', liveCalc.wip.value) + ov.resolve('wr2.heroUnsigned', liveCalc.unsigned.value);
+    const inv = ov.resolve('wr2.s12Inv', liveCalc.invForward.value), wip = ov.resolve('wr2.s12Wip', liveCalc.wip.value);   // = การ์ด 1.2
+    const EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    let yr = +wr2Today.slice(0, 4), prev = 0;
+    const months = !wr2MfHas ? [] : monthlyForecast.map(m => {
+      const mi = EN.indexOf(String(m.en || '').slice(0, 3)) + 1;
+      if (mi && mi < prev) yr++;
+      if (mi) prev = mi;
+      return { key: mi ? yr + '-' + String(mi).padStart(2, '0') : '', inv: m.invIssued || 0, signed: m.signed || 0, unsigned: m.unsigned || 0,
+               debt: m.debt || 0, net: m.netUsable || 0, pct: m.pctOfRemaining || 0 };
+    });
+    return {
+      filter: ivTypeFilter, year: +wr2Today.slice(0, 4), asOf: wr2Today,
+      grand: ov.has('wr2.heroTotal') ? ov.get('wr2.heroTotal') : heroAuto, signed: inv + wip,
+      inv: { value: inv, count: liveCalc.invForward.count },
+      wip: { value: wip, count: liveCalc.wip.count },
+      unsigned: { value: unsVal, count: unsCnt },
+      topUnsigned: unsLive ? liveCalc.unsigned.list.slice(0, 3).map(p => ({ name: p.name, value: p.value })) : [],
+      topWip: (liveCalc.wip.list || []).slice(0, 3).map(p => ({ name: p.name || p.code || '', value: p.wip })),
+      months, totals: wr2MfHas ? monthTotals : {},
+    };
+  })();
+  const wr2Ref = React.useRef(null);
+  const wr2Sig = JSON.stringify(wr2Notes);
+  React.useEffect(() => {
+    if (typeof window.exnMountPage !== 'function' || !wr2Ref.current) return;
+    try {
+      window.exnMountPage('wr2', { root: wr2Ref.current, period: wr2Today.slice(0, 7), data: wr2Notes,
+        label: 'War Room · รายปี · ' + wr2Today.slice(0, 4) + (ivTypeFilter === 'P' ? ' · โครงการ' : ivTypeFilter === 'O' ? ' · อื่นๆ' : '') });
+    } catch (e) { console.warn('[War Room 2] notes', e); }
+  }, [wr2Sig]);
+  React.useEffect(() => { const root = wr2Ref.current; return () => { if (window.exnUnmount) window.exnUnmount(root); }; }, []);
+  // ★ โหมดแคสหน้าจอ (present_sync.js) — จอทีวีสลับตัวกรอง โครงการ/อื่นๆ/ทั้งหมด ตามไอแพด
+  React.useEffect(() => {
+    if (!window.Psy) return;
+    window.Psy.view('warroom2', () => ({ f: ivTypeFilter }), v => { if (v && ['all', 'P', 'O'].includes(v.f)) setIvTypeFilter(v.f); });
+    window.Psy.push();
+    return () => { if (window.Psy) window.Psy.view('warroom2', null); };
+  }, [ivTypeFilter]);
+  const wr2Presenter = !!(window.WTPAuth && window.WTPAuth.role() === 'presenter');   // บัญชีผู้นำเสนอ = ดูอย่างเดียว → ไม่มีปุ่มเพิ่มจาก Excel / โหมดแก้ไข
+
   return (
-    <div className="page bg-pattern present-page wr-page">
-      <div className="page-head anim-in">
+    <div className="page bg-pattern present-page wr-page" ref={wr2Ref}>
+      <div className="page-head anim-in" data-exn="wr2.brief">
         <div>
           <h1 className="page-title">Estimated Annual Cash Flow from Existing Projects</h1>
           <div className="page-sub">ประมาณการรับเงินจากโครงการทั้งหมด · ทั้งปี {meta.year} · ข้อมูล ณ {fmtDate(meta.asOf)}</div>
         </div>
         <div className="page-head-r">
           <span className="no-present" style={{ display: 'contents' }}><CloudSyncStatusButton /></span>
-          <button className="btn no-present" onClick={() => setWsUploadOpen(true)} style={{ background: '#fef3c7', borderColor: '#fcd34d', color: '#78350f' }} title="เพิ่มโครงการรอลงนามจาก Excel">
+          {!wr2Presenter && <button className="btn no-present" onClick={() => setWsUploadOpen(true)} style={{ background: '#fef3c7', borderColor: '#fcd34d', color: '#78350f' }} title="เพิ่มโครงการรอลงนามจาก Excel">
             📁 เพิ่มจาก Excel
-          </button>
-          <span className="no-present" style={{ display: 'contents' }}><EditModeToggle value={editMode} onChange={setEditMode} /></span>
+          </button>}
+          {!wr2Presenter && <span className="no-present" style={{ display: 'contents' }}><EditModeToggle value={editMode} onChange={setEditMode} /></span>}
           <a className="btn btn-ghost no-print" href="#warroom1"><Icon name="arrow" size={14} style={{ transform: 'rotate(180deg)' }} /> ย้อนกลับ · หน้า 1</a>
           <button className="btn btn-ghost no-present" onClick={() => {
             // ส่งออก PDF — inject print style ซ่อน sidebar/topbar/ปุ่ม + ตั้งชื่อไฟล์จากวันที่กดบันทึก (เหมือนหน้า 1)
@@ -533,7 +586,7 @@ function WarRoomPage2({ data, setData, toast }) {
       )}
 
       {/* Headline KPI — มูลค่าโครงการที่คาดว่าจะได้รับทั้งหมด */}
-      <div className="hero-pill anim-in" style={{ marginBottom: 18 }}>
+      <div className="hero-pill anim-in" data-exn="wr2.hero" style={{ marginBottom: 18 }}>
         {(() => {
           // Hero total auto-update: ผลรวมของ 3 breakdown ที่ user แก้ได้ (IV+WIP+Unsigned)
           //   ถ้า user ตั้ง wr2.heroTotal เอง → ใช้ค่านั้นทับ
@@ -592,7 +645,7 @@ function WarRoomPage2({ data, setData, toast }) {
 
       <div className="grid grid-2 anim-stagger" style={{ marginBottom: 18 }}>
         {/* 1.1 — Unsigned (clickable) */}
-        <div className="card" onClick={editMode ? undefined : openUnsignedDrill}
+        <div className="card" data-exn="wr2.unsigned" onClick={editMode ? undefined : openUnsignedDrill}
           style={{ padding: 22, position: 'relative', overflow: 'hidden', cursor: editMode ? 'auto' : 'pointer' }}
           title={editMode ? '' : 'คลิกเพื่อดูรายการโครงการที่รอลงนาม'}>
           <div style={{ position: 'absolute', right: -40, top: -40, width: 140, height: 140, borderRadius: '50%', background: 'oklch(96% 0.04 250)' }} />
@@ -640,7 +693,7 @@ function WarRoomPage2({ data, setData, toast }) {
         </div>
 
         {/* 1.2 — Signed (clickable rows for breakdown) */}
-        <div className="card" data-comment-anchor="cc-1" style={{ padding: 22, position: 'relative', overflow: 'hidden', borderColor: 'var(--brand-200)' }}>
+        <div className="card" data-exn="wr2.signed" data-comment-anchor="cc-1" style={{ padding: 22, position: 'relative', overflow: 'hidden', borderColor: 'var(--brand-200)' }}>
           <div style={{ position: 'absolute', right: -40, top: -40, width: 140, height: 140, borderRadius: '50%', background: 'var(--brand-50)' }} />
           <div style={{ position: 'relative' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -749,7 +802,7 @@ function WarRoomPage2({ data, setData, toast }) {
         <h2 style={{ margin: 0, fontSize: 17, color: 'var(--ink-900)', fontWeight: 700 }}>ส่วนที่ 2 · รวมประมาณการเงินที่คาดว่าจะได้รับในแต่ละเดือน</h2>
       </div>
 
-      <div className="card anim-in" style={{ marginBottom: 18, padding: 18 }}>
+      <div className="card anim-in" data-exn={wr2MfHas ? 'wr2.chart' : undefined} style={{ marginBottom: 18, padding: 18 }}>
         <div className="card-hd">
           <div>
             <div className="card-title">ประมาณการรับเงินรายเดือน</div>
@@ -765,7 +818,7 @@ function WarRoomPage2({ data, setData, toast }) {
       </div>
 
       {/* Monthly forecast detailed table */}
-      <div className="card anim-in" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="card anim-in" data-exn={wr2MfHas ? 'wr2.table wr2.close' : 'wr2.close'} style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--line)' }}>
           <div className="card-title">ตารางประมาณการรับเงินรายเดือน (รายละเอียด)</div>
           <div className="card-sub">รวม {fmtNum(monthTotals.netUsable, 2)} บาท · 8 เดือนข้างหน้า</div>

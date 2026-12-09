@@ -384,12 +384,13 @@ function todayYmdInt() {
   const t = new Date();
   return t.getFullYear() * 10000 + (t.getMonth() + 1) * 100 + t.getDate();
 }
-// role ที่เขียน override ไม่ได้ (owner/viewer) — ใช้ gate auto-capture + ปุ่มล็อก
+// role ที่เขียน override ไม่ได้ (owner/viewer/presenter) — ใช้ gate auto-capture + ปุ่มล็อก
+//   ★ presenter (บัญชีผู้นำเสนอ · 2026-12-08 เปิดหน้านี้ได้) — ตรงกับ _wtpRoleIsReadOnly ใน components.jsx
 function cfIsReadOnly() {
   try {
     const s = JSON.parse(localStorage.getItem('bio-session') || 'null');
     const role = (s && s.role) || 'viewer';
-    return role === 'owner' || role === 'viewer';
+    return role === 'owner' || role === 'viewer' || role === 'presenter';
   } catch (_) { return false; }
 }
 // เฉพาะ manager — ใช้ gate การ์ด "ตรวจสอบยอดดิบ" (Section 03) ที่คนอื่นไม่ต้องเห็น
@@ -2449,8 +2450,65 @@ function CashFlowDashboard({ data, setData, toast }) {
     if (typeof toast === 'function') toast(`ก็อปประมาณการมา ${rows.length} รายการ → ${(tgt && tgt.label) || `${monthNames[month - 1]} ${year}`} · ปรับตัวเลขได้เลย`);
   };
 
+  // ★ โหมดนำเสนอ (exec_notes.js · 2026-12-08 · แบบหน้างบ) — ส่งตัวเลขที่จอโชว์ (ค่าหลัง override) ให้ร่างบทพูด
+  //   โผล่เฉพาะบัญชีผู้นำเสนอ · กรอบ = data-exn บนหัวหน้า / การ์ดบน / ตาราง 01 / การ์ดรายสัปดาห์ 02 (key ห้ามเปลี่ยน — เป็นกุญแจโน้ต)
+  //   ⚠️ ตัวเลขหัวข้อ 02 คิดซ้ำจากสูตรเดียวกับใน JSX ด้านล่าง (planByCat / actualByCat / grand) — แก้ที่หนึ่งต้องแก้อีกที่
+  const cfNotes = (() => {
+    const RV = (k, v) => WTPOverride.resolve(k, v);
+    const kpiOf = (k, plan, actual) => ({ plan: RV(`${k}.plan`, plan), actual: RV(`${k}.actual`, actual) });
+    const track = weeks.map((w, i) => {
+      const wk = `${ovPrefix}.s02.w${i + 1}`;
+      const plan   = [1, 2, 3, 4].map(c => RV(`${wk}.cat${c}.plan`,   (forecastByWeekCat[i] || {})[c] || 0));
+      const actual = [1, 2, 3, 4].map(c => RV(`${wk}.cat${c}.actual`, (pvActualByWeekCat[i] || {})[c] || 0));
+      return { i, plan, actual,
+        planT:   RV(`${wk}.total.plan`,   plan.reduce((s, v) => s + v, 0)),
+        actualT: RV(`${wk}.total.actual`, actual.reduce((s, v) => s + v, 0)),
+        status: i < nowWeek ? 'past' : i === nowWeek ? 'now' : 'future' };
+    });
+    const outs = {};
+    [1, 2, 3, 4].forEach(c => { const o = _resolvedOut(c); outs[c] = { cur: o.current, rest: o.rest }; });
+    return {
+      y: year, m: month, today: cfTodayISO, cur: today.getFullYear() === year && today.getMonth() + 1 === month,
+      weeks: weeks.map(w => ({ label: w.label, from: w.from, to: w.to })), now: nowWeek, last: isLastWeekOfMonth,
+      bf: RV(`${ovPrefix}.bf`, monthBFAvailable), avail: liveAvailable,
+      kpi: { iv: kpiOf(`${ovPrefix}.iv`, ivForecast, ivActual), loan: kpiOf(`${ovPrefix}.loan`, loanForecast, loanActual),
+             out: kpiOf(`${ovPrefix}.outflow`, outflowForecast, outflowActual) },
+      plan: { bf: RV(`${ovPrefix}.s01.bf.current`, weekBF),
+              iv: { cur: _ivCur, rest: _ivRest }, loan: { cur: _loanCur, rest: _loanRest }, out: outs,
+              inCur: inflowCurrent, inRest: inflowRest, outCur: totalOutCurrent, outRest: totalOutRest },
+      netCur: RV(`${ovPrefix}.s01.netCur`, netEndOfCurrentWeek), netMonth: RV(`${ovPrefix}.s01.netMonth`, netEndOfMonth),
+      mode: s01OutMode, scope: s01ApScope,
+      track,
+      grand: { plan:   RV(`${ovPrefix}.s02.grand.plan`,   track.reduce((s, t) => s + t.planT, 0)),
+               actual: RV(`${ovPrefix}.s02.grand.actual`, track.reduce((s, t) => s + t.actualT, 0)) },
+    };
+  })();
+  const cfRootRef = React.useRef(null);
+  const cfNotesSig = JSON.stringify(cfNotes);
+  cfEffect(() => {
+    if (typeof window.exnMountPage !== 'function' || !cfRootRef.current) return;
+    try {
+      window.exnMountPage('wf', { root: cfRootRef.current, period: `${year}-${String(month).padStart(2, '0')}`, data: cfNotes,
+        label: `Weekly Forecast · ${monthNames[month - 1]} ${year}` });
+    } catch (e) { console.warn('[Weekly Forecast] notes', e); }
+  }, [cfNotesSig]);
+  cfEffect(() => { const root = cfRootRef.current; return () => { if (window.exnUnmount) window.exnUnmount(root); }; }, []);
+  // ★ โหมดแคสหน้าจอ (present_sync.js) — จอทีวีเปิดเดือนเดียวกัน + โหมดช่องรายจ่าย (ไม่บันทึกค่าลงเครื่องทีวี)
+  cfEffect(() => {
+    if (!window.Psy) return;
+    window.Psy.view('cashflow', () => ({ y: year, m: month, mode: s01OutMode, scope: s01ApScope }), v => {
+      if (!v) return;
+      if (v.y && v.m && (v.y !== year || v.m !== month)) { setYear(v.y); setMonth(v.m); setCurrentWeekOverride(null); }
+      if (v.mode === 'remaining' || v.mode === 'apPlan' || v.mode === 'pv') setS01OutMode(v.mode);
+      if (v.scope === 'week' || v.scope === 'month') setS01ApScope(v.scope);
+    });
+    window.Psy.push();
+    return () => { if (window.Psy) window.Psy.view('cashflow', null); };
+  }, [year, month, s01OutMode, s01ApScope]);
+  const cfPresenter = !!(window.WTPAuth && window.WTPAuth.role() === 'presenter');
+
   return (
-    <div className="page bg-pattern cf-page present-page">
+    <div className="page bg-pattern cf-page present-page" ref={cfRootRef}>
       {/* ── Print-only gradient header — shown in cf-print-mode (like iv-print-header) ── */}
       <div className="cf-print-header" style={{ display: 'none' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -2469,7 +2527,7 @@ function CashFlowDashboard({ data, setData, toast }) {
         </div>
       </div>
       {/* Header */}
-      <div className="page-head anim-in">
+      <div className="page-head anim-in" data-exn="wf.brief">
         <div>
           <h1 className="page-title">Weekly Forecast</h1>
           <div className="page-sub">
@@ -2489,7 +2547,7 @@ function CashFlowDashboard({ data, setData, toast }) {
             </button>
           )}
           <span className="no-present" style={{ display: 'contents' }}><CloudSyncStatusButton /></span>
-          <span className="no-present" style={{ display: 'contents' }}><EditModeToggle value={editMode} onChange={setEditMode} /></span>
+          {!cfPresenter && <span className="no-present" style={{ display: 'contents' }}><EditModeToggle value={editMode} onChange={setEditMode} /></span>}
           <button className="btn btn-ghost no-present" onClick={() => {
             // A4 landscape print — 5-week tracking fits beautifully across the wider page
             const styleId = 'cf-print-landscape-style';
@@ -2547,7 +2605,7 @@ function CashFlowDashboard({ data, setData, toast }) {
         {/* ── ซ้าย — การ์ดเล็ก 5 อัน เรียง 2 แถว ── */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {/* แถวบน — เงินสด: ยกมา + ใช้ได้วันนี้ */}
-          <div className="grid grid-2">
+          <div className="grid grid-2" data-exn="wf.cash">
             <BalanceCard
               tone="bf"
               label="เงินสดยกมาใช้ได้ (B/F)"
@@ -2566,7 +2624,7 @@ function CashFlowDashboard({ data, setData, toast }) {
             />
           </div>
           {/* แถวล่าง — Plan vs Actual: รับเงิน / เงินกู้ / คชจ */}
-          <div className="grid grid-3">
+          <div className="grid grid-3" data-exn="wf.kpi">
             <PlanVsActualCard
               tone="good"
               icon="bank"
@@ -2612,6 +2670,7 @@ function CashFlowDashboard({ data, setData, toast }) {
           return (
             <BalanceCard
               big
+              exn="wf.end"
               tone={_netMon < 0 ? 'bad' : 'good'}
               label="คาดการณ์คงเหลือ ณ ปัจจุบัน"
               value={_netMon}
@@ -2634,7 +2693,7 @@ function CashFlowDashboard({ data, setData, toast }) {
         subtitle={`สัปดาห์นี้ ${weeks[nowWeek]?.label || 'W?'} (${weeks[nowWeek]?.from || '-'}–${weeks[nowWeek]?.to || '-'} ${monthNames[month - 1]}) และยอดรวมช่วงที่เหลือของเดือน`}
       />
 
-      <div className="card anim-in" style={{ padding: 0, overflow: 'hidden', marginBottom: 22 }}>
+      <div className="card anim-in" data-exn="wf.planIn wf.planOut" style={{ padding: 0, overflow: 'hidden', marginBottom: 22 }}>
         <table className="tbl cf-plan-tbl" style={{ width: '100%', fontSize: cfScale(17) }}>
           <thead>
             <tr>
@@ -2816,7 +2875,7 @@ function CashFlowDashboard({ data, setData, toast }) {
         subtitle="Weekly Actual Tracking · เปรียบเทียบ Plan vs Actual"
       />
 
-      <div className="grid anim-in cf-week-grid" style={{
+      <div className="grid anim-in cf-week-grid" data-exn="wf.weeks" style={{
         gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
         gap: 14, marginBottom: 18,
       }}>
@@ -3060,7 +3119,7 @@ function CashFlowDashboard({ data, setData, toast }) {
         const grandPct = grandPlan > 0 ? (grandActual / grandPlan) * 100 : 0;
         const remaining = Math.max(0, grandPlan - grandActual);
         return (
-        <div className="card cf-grand-card" style={{
+        <div className="card cf-grand-card" data-exn="wf.grand wf.close" style={{
           padding: 0, overflow: 'hidden', border: 'none', color: '#fff', position: 'relative',
           background: 'linear-gradient(150deg, #23aa5b 0%, #007b2f 100%)',
           WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact',
@@ -3535,7 +3594,7 @@ function SectionTitle({ num, title, subtitle }) {
   );
 }
 
-function BalanceCard({ tone, label, value, hint, icon, editMode, ovKey, big, style }) {
+function BalanceCard({ tone, label, value, hint, icon, editMode, ovKey, big, style, exn }) {   // exn = กรอบโหมดนำเสนอ (data-exn)
   const tones = {
     bf:   { bg: 'linear-gradient(135deg, var(--brand-500), var(--brand-700))', text: 'white' },
     now:  { bg: 'linear-gradient(135deg, oklch(62% 0.13 245), oklch(46% 0.16 255))', text: 'white' },
@@ -3546,7 +3605,7 @@ function BalanceCard({ tone, label, value, hint, icon, editMode, ovKey, big, sty
   const displayValue = ovKey ? WTPOverride.resolve(ovKey, value) : value;
   useOverrideSub(ovKey || '_');
   return (
-    <div className="card" style={{ background: t.bg, color: t.text, borderColor: 'transparent', padding: big ? cfScale(28) : cfScale(22), position: 'relative', overflow: 'hidden', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: big ? 'center' : 'flex-start', ...style }}>
+    <div className="card" data-exn={exn} style={{ background: t.bg, color: t.text, borderColor: 'transparent', padding: big ? cfScale(28) : cfScale(22), position: 'relative', overflow: 'hidden', height: '100%', display: 'flex', flexDirection: 'column', justifyContent: big ? 'center' : 'flex-start', ...style }}>
       <div style={{ position: 'absolute', right: -40, top: -40, width: big ? 220 : 160, height: big ? 220 : 160, borderRadius: '50%', background: 'rgba(255,255,255,0.1)' }} />
       <div style={{ position: 'relative' }}>
         <div style={{ fontSize: big ? cfScale(15) : cfScale(13), opacity: 0.9, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 6 }}>

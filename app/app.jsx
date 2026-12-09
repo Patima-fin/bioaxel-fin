@@ -138,8 +138,10 @@ const ROLE_PERMS = {
   //   ดูอย่างเดียว (RLS: role นี้ไม่อยู่ใน staff/manager = เขียนไม่ได้ ยกเว้นตาราง execNotes ของโหมดบทวิเคราะห์)
   //   เข้าได้ 2 ทาง: ชื่อผู้ใช้ของบัญชีนี้ (WTP_CONFIG.PRESENTER_USERNAME) + รหัส หรือชื่อผู้ใช้ของคนที่ถูกติ๊ก
   //   "🎤 เข้าบัญชีผู้นำเสนอได้" (users.canPresent='true') + รหัสของบัญชีนี้ — ดู LoginPage / authSignInPresenterAlias
+  //   ★ 2026-12-09 (ยกจาก POG) + War Room รายรับ / รายปี + Weekly Forecast (มีบทพูดแล้ว) · หน้าแรกหลังล็อกอินยังเป็นงบกระแสเงินสด (landing)
   presenter: {
-    pages: new Set(['cashflow_present', 'pnl', 'balance_sheet']),
+    pages: new Set(['cashflow_present', 'pnl', 'balance_sheet', 'warroom1', 'warroom2', 'cashflow']),
+    landing: 'cashflow_present',
     canEdit: false, canDelete: false, canApprove: false, canManageUsers: false,
   },
 };
@@ -178,6 +180,8 @@ window.WTPAuth = {
   },
   // First page this user is allowed to see — used for redirecting after login
   firstAllowedPage(allRoutes) {
+    const land = _getPerms(_getRole()).landing;   // role ที่กำหนดหน้าแรกเอง (บัญชีผู้นำเสนอ → งบกระแสเงินสด)
+    if (land && this.canViewPage(land)) return land;
     return (allRoutes || PAGE_ORDER).find(r => this.canViewPage(r)) || 'daily';
   },
 };

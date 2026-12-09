@@ -261,9 +261,51 @@ function WarRoomPage1({ data, setData, toast }) {
     return { wipByTransfer, wipTotal, items: rows };
   }, [data.projects, data.invoices, data.manualOverrides]);
 
+  // ★ โหมดนำเสนอ (exec_notes.js · 2026-12-09 ยกจาก Water POG · แบบหน้างบ) — ส่งตัวเลขที่หน้าคิดแล้วให้ร่างบทพูด · โผล่เฉพาะบัญชีผู้นำเสนอ
+  //   กรอบ = data-exn บนหัวหน้า / การ์ดรับแล้ว+คาดรับ / หัวข้อ 01–04 (ชื่อ key ห้ามเปลี่ยน — เป็นกุญแจของโน้ตที่บันทึก)
+  //   ★ BIO: ใบที่สถานะ "ติดปัญหา" รวมอยู่ในยอดคงค้างแล้ว (ต่างจาก POG ที่แยกออก) → ไม่ส่ง issue ให้บทพูด
+  const wr1Notes = wr1Memo(() => {
+    const paid = liveYtd.find(m => m.monthKey === liveThisMonth) || { count: 0, gross: 0, net: 0 };
+    const sumOf = arr => ({ count: arr.length, net: arr.reduce((s, iv) => s + iv.netExpected, 0) });
+    return {
+      filter: ivTypeFilter, today: liveToday, ym: liveThisMonth,
+      ytd: liveYtd.map(m => ({ k: m.monthKey, count: m.count, gross: m.gross, debt: m.debt, net: m.net })),
+      ytdTotal: liveYtdTotal, paid: { count: paid.count, gross: paid.gross, net: paid.net },
+      fc: thisMthTotal,
+      fcPast: sumOf(thisMthIvs.filter(iv => String(iv.expectedReceive || '').slice(0, 10) < liveToday)),   // ถึงวันคาดรับแล้วแต่ยังไม่ได้รับ
+      weeks: thisMthByWeek.map(w => ({ week: w.week, count: w.count, gross: w.gross, debt: w.debt, net: w.net })),
+      outsAll: outstandingAll, next: nextMthTotal,
+      nextBy: nextMthByTransfer.map(t => ({ type: t.type, count: t.count, gross: t.gross, debt: t.debt, net: t.net })),
+      overdue: sumOf(nextMthIvs.filter(iv => iv.expectedReceive && iv.expectedReceive.slice(0, 7) < liveThisMonth)),   // วันคาดรับอยู่ก่อนเดือนนี้
+      noDate: sumOf(nextMthIvs.filter(iv => !iv.expectedReceive)),
+      topNext: nextMthIvs.slice().sort((a, b) => b.netExpected - a.netExpected).slice(0, 3)
+        .map(iv => ({ name: iv.projectName || iv.customer || iv.customerName || iv.jobNo || iv.ivNo || '', net: iv.netExpected })),
+      wip: { count: wipSection.wipTotal.count, net: wipSection.wipTotal.net,
+             by: wipSection.wipByTransfer.map(t => ({ type: t.type, count: t.count, net: t.net })),
+             top: wipSection.items.slice().sort((a, b) => b.net - a.net).slice(0, 3).map(p => ({ name: String(p.name || p.code || '').replace(String(p.code || '') + ' · ', ''), net: p.net })) },   // ชื่อจาก PCU = "<รหัส> · <ชื่อ>"
+    };
+  }, [liveYtd, liveYtdTotal, thisMthTotal, thisMthIvs, thisMthByWeek, outstandingAll, nextMthTotal, nextMthByTransfer, nextMthIvs, wipSection, ivTypeFilter, liveToday, liveThisMonth]);
+  const wr1Ref = React.useRef(null);
+  const wr1Sig = JSON.stringify(wr1Notes);
+  React.useEffect(() => {
+    if (typeof window.exnMountPage !== 'function' || !wr1Ref.current) return;
+    try {
+      window.exnMountPage('wr1', { root: wr1Ref.current, period: liveThisMonth, data: wr1Notes,
+        label: 'War Room · รายรับ · ' + liveMonthName + (ivTypeFilter === 'P' ? ' · โครงการ' : ivTypeFilter === 'O' ? ' · อื่นๆ' : '') });
+    } catch (e) { console.warn('[War Room 1] notes', e); }
+  }, [wr1Sig]);
+  React.useEffect(() => { const root = wr1Ref.current; return () => { if (window.exnUnmount) window.exnUnmount(root); }; }, []);
+  // ★ โหมดแคสหน้าจอ (present_sync.js) — จอทีวีสลับตัวกรอง โครงการ/อื่นๆ/ทั้งหมด ตามไอแพด
+  React.useEffect(() => {
+    if (!window.Psy) return;
+    window.Psy.view('warroom1', () => ({ f: ivTypeFilter }), v => { if (v && ['all', 'P', 'O'].includes(v.f)) setIvTypeFilter(v.f); });
+    window.Psy.push();
+    return () => { if (window.Psy) window.Psy.view('warroom1', null); };
+  }, [ivTypeFilter]);
+
   return (
-    <div className="page bg-pattern present-page wr-page">
-      <div className="page-head anim-in">
+    <div className="page bg-pattern present-page wr-page" ref={wr1Ref}>
+      <div className="page-head anim-in" data-exn="wr1.brief">
         <div>
           <h1 className="page-title">Revenue Collection & Receivables Overview</h1>
           <div className="page-sub">การเงินด้านรับ · {meta.companyName} · ข้อมูล ณ {fmtDate(liveToday)}</div>
@@ -331,7 +373,7 @@ function WarRoomPage1({ data, setData, toast }) {
       </div>
 
       {/* SECTION 01 — Annual YTD (from data.receipts) */}
-      <SectionCard num="01" title="รายรับสะสมประจำปี" subtitle={`Annual YTD · เงินรับสะสมจากชีทประวัติรับเงิน · ปี ${liveYear}`} totalLabel="Total YTD" total={liveYtdTotal.net}>
+      <SectionCard exn="wr1.ytd" num="01" title="รายรับสะสมประจำปี" subtitle={`Annual YTD · เงินรับสะสมจากชีทประวัติรับเงิน · ปี ${liveYear}`} totalLabel="Total YTD" total={liveYtdTotal.net}>
         <table className="tbl">
           <thead>
             <tr>
@@ -394,7 +436,7 @@ function WarRoomPage1({ data, setData, toast }) {
         const sumGross  = paidGross + fcGross;
         const sumNet    = paidNet   + fcNet;
         return (
-          <div className="card anim-in" style={{
+          <div className="card anim-in" data-exn="wr1.month" style={{
             marginBottom: 18, padding: 0, overflow: 'hidden',
             background: 'linear-gradient(135deg, oklch(96% 0.04 200), oklch(98% 0.02 240))',
             border: '1.5px solid color-mix(in oklch, var(--brand-500) 30%, transparent)',
@@ -450,7 +492,7 @@ function WarRoomPage1({ data, setData, toast }) {
       })()}
 
       {/* SECTION 02 — This-month forecast (from data.invoices, expectedReceive = this month) */}
-      <SectionCard num="02" title="คาดการณ์ได้รับเพิ่มในเดือนปัจจุบัน" subtitle={`รายสัปดาห์ · ${liveMonthName} · จากการติดตาม IV ที่ระบุวันคาดรับไว้ในเดือนนี้`} totalLabel="คาดการณ์ยอดรับสุทธิในเดือนนี้" total={thisMthTotal.net}>
+      <SectionCard exn="wr1.week" num="02" title="คาดการณ์ได้รับเพิ่มในเดือนปัจจุบัน" subtitle={`รายสัปดาห์ · ${liveMonthName} · จากการติดตาม IV ที่ระบุวันคาดรับไว้ในเดือนนี้`} totalLabel="คาดการณ์ยอดรับสุทธิในเดือนนี้" total={thisMthTotal.net}>
         <table className="tbl">
           <thead>
             <tr>
@@ -504,7 +546,7 @@ function WarRoomPage1({ data, setData, toast }) {
       </SectionCard>
 
       {/* SECTION 03 — Outstanding (NOT this month → roll to next month) */}
-      <SectionCard num="03" title="ประมาณการรับเงินจากใบแจ้งหนี้คงค้าง" subtitle="IV ที่ยังไม่ได้รับเงิน และวันคาดรับอยู่นอกเดือนปัจจุบัน → คาดรับเดือนถัดไปขึ้นไป" totalLabel="คาดการณ์รับในเดือนถัดไป" total={nextMthTotal.net}>
+      <SectionCard exn="wr1.outstanding" num="03" title="ประมาณการรับเงินจากใบแจ้งหนี้คงค้าง" subtitle="IV ที่ยังไม่ได้รับเงิน และวันคาดรับอยู่นอกเดือนปัจจุบัน → คาดรับเดือนถัดไปขึ้นไป" totalLabel="คาดการณ์รับในเดือนถัดไป" total={nextMthTotal.net}>
         {/* Summary breakdown */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 0, padding: '12px 18px', borderBottom: '1px dashed var(--line)', background: 'linear-gradient(180deg, var(--ink-50), white)' }}>
           <OutstandingMiniStat
@@ -563,7 +605,7 @@ function WarRoomPage1({ data, setData, toast }) {
       </SectionCard>
 
       {/* SECTION 04 — WIP construction: live from data.projects + Finance Master */}
-      <SectionCard num="04" title="งานที่อยู่ระหว่างดำเนินการก่อสร้าง" subtitle="ยังไม่ส่งมอบงาน และยังไม่เปิดใบแจ้งหนี้ · คำนวณจากมูลค่าสัญญาในระบบโครงการ" totalLabel="คาดการณ์รับสุทธิงานก่อสร้างทั้งหมด" total={wipSection.wipTotal.net}>
+      <SectionCard exn="wr1.wip wr1.close" num="04" title="งานที่อยู่ระหว่างดำเนินการก่อสร้าง" subtitle="ยังไม่ส่งมอบงาน และยังไม่เปิดใบแจ้งหนี้ · คำนวณจากมูลค่าสัญญาในระบบโครงการ" totalLabel="คาดการณ์รับสุทธิงานก่อสร้างทั้งหมด" total={wipSection.wipTotal.net}>
         <table className="tbl">
           <thead>
             <tr>
@@ -982,9 +1024,10 @@ function KpiCallout({ label, value, unit = 'บาท', digits = 2, accent, icon
   );
 }
 
-function SectionCard({ num, title, subtitle, totalLabel, total, children }) {
+// exn = กรอบโหมดนำเสนอ (data-exn ของ exec_notes.js) — ไม่ส่ง = ไม่มีกรอบ
+function SectionCard({ num, title, subtitle, totalLabel, total, children, exn }) {
   return (
-    <div className="card anim-in" style={{ marginBottom: 18, padding: 0, overflow: 'hidden' }}>
+    <div className="card anim-in" data-exn={exn} style={{ marginBottom: 18, padding: 0, overflow: 'hidden' }}>
       <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--line)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, background: 'linear-gradient(180deg, var(--brand-50), white)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <div style={{ width: 38, height: 38, borderRadius: 10, background: 'linear-gradient(135deg, var(--brand-500), var(--brand-700))', color: 'white', display: 'grid', placeItems: 'center', fontSize: 14, fontWeight: 700, letterSpacing: '.02em' }}>{num}</div>
