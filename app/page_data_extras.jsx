@@ -154,21 +154,39 @@ function DataCrudPage({ data, setData, toast, config }) {
     setEdit(null);
     toast('บันทึกข้อมูลแล้ว');
   };
+  // config.removeCascade(rowsที่จะลบ, data, extraRows) → null | {ask, count, apply(d)}
+  //   ของที่ผูกกับแถวในตารางอื่นและต้องตัดสินใจตอนลบ (DATA PV: แผนจ่ายที่จะเด้งกลับที่ Bank Daily)
+  //   extraRows = แถวที่จะเข้ามา/อยู่ต่อพร้อมกัน (ตอนนำเข้า) · ถามหลังยืนยันลบแล้ว
+  //   OK = apply ตามไปใน setData เดียวกัน · Cancel = ลบแค่แถวของหน้านี้
+  const askRemoveCascade = (ids, extraRows) => {
+    if (!config.removeCascade) return null;
+    const rows = (data[config.dataKey] || []).filter(r => ids.has(r.id));
+    const c = rows.length ? config.removeCascade(rows, data, extraRows || []) : null;
+    return c && confirm(c.ask) ? c : null;
+  };
+  const cascadeNote = (c) => (c ? ` · ลบแผนจ่ายที่ผูกกัน ${c.count} รายการ` : '');
+
   const remove = (id) => {
     if (!confirm('ยืนยันการลบรายการนี้?')) return;
-    setData(d => ({ ...d, [config.dataKey]: d[config.dataKey].filter(x => x.id !== id) }));
-    toast('ลบรายการแล้ว');
+    const cas = askRemoveCascade(new Set([id]));
+    setData(d => {
+      const next = { ...d, [config.dataKey]: d[config.dataKey].filter(x => x.id !== id) };
+      return cas ? cas.apply(next) : next;
+    });
+    toast('ลบรายการแล้ว' + cascadeNote(cas));
   };
 
   // Bulk-delete: filter out everything currently in `selected`
   const bulkRemove = () => {
     if (selected.size === 0) return;
     if (!confirm(`ยืนยันการลบ ${selected.size} รายการที่เลือก?`)) return;
-    setData(d => ({
-      ...d,
-      [config.dataKey]: (d[config.dataKey] || []).filter(r => !selected.has(r.id)),
-    }));
-    toast(`ลบแล้ว ${selected.size} รายการ`);
+    const ids = new Set(selected);
+    const cas = askRemoveCascade(ids);
+    setData(d => {
+      const next = { ...d, [config.dataKey]: (d[config.dataKey] || []).filter(r => !ids.has(r.id)) };
+      return cas ? cas.apply(next) : next;
+    });
+    toast(`ลบแล้ว ${ids.size} รายการ` + cascadeNote(cas));
     setSelected(new Set());
   };
 
@@ -595,6 +613,12 @@ function DataCrudPage({ data, setData, toast, config }) {
     const preview = importPreview;
     const importedBy = dxCurrentUsername();
     const importedAt = new Date().toISOString();
+    const missingDelIds = deleteMissingChoice && preview.missing.length > 0
+      ? new Set(preview.missing.map(m => m.row?.id).filter(Boolean)) : new Set();
+    // แถวที่ไฟล์นี้จะเพิ่ม/แก้ ยังอยู่ต่อหลังนำเข้า → ส่งให้ตัวเช็คด้วย (PV ใหม่ในไฟล์อาจจ่ายบิลเดิมแทนใบที่ลบ)
+    const cas = missingDelIds.size
+      ? askRemoveCascade(missingDelIds, [...preview.added, ...preview.changed].map(x => x && x.row).filter(Boolean))
+      : null;
     setData(d => {
       let next = [...(d[config.dataKey] || [])];
 
@@ -621,12 +645,10 @@ function DataCrudPage({ data, setData, toast, config }) {
       if (newRows.length > 0) next = [...newRows, ...next];
 
       // 3) delete missing (optional)
-      if (deleteMissingChoice && preview.missing.length > 0) {
-        const missingIds = new Set(preview.missing.map(m => m.row?.id).filter(Boolean));
-        next = next.filter(r => !missingIds.has(r.id));
-      }
+      if (missingDelIds.size) next = next.filter(r => !missingDelIds.has(r.id));
 
-      return { ...d, [config.dataKey]: next };
+      const out = { ...d, [config.dataKey]: next };
+      return cas ? cas.apply(out) : out;
     });
 
     const stats = {
@@ -2312,6 +2334,52 @@ function PvPoBackfillModal({ data, setData, toast, onClose }) {
   );
 }
 
+// ── ลบ PV → แผนจ่ายที่จะ "เด้งกลับ" มาค้างที่ Bank Daily ─────────────────────────────
+//   Bank Daily ซ่อนแผนจ่าย (forecastEntries AP) ของบิลที่มี PV จ่ายแล้ว (paidApSet = pvSettledDocs ของทุก PV)
+//   ⇒ ลบ PV = บิลกลายเป็น "ยังไม่จ่าย" → แผนกลับมาโชว์ + หักยอดบัญชีอีกรอบ
+//   • บิลยังอยู่ในเจ้าหนี้คงค้าง = ยังต้องจ่ายจริง แผนกลับมาถูกแล้ว → ไม่ถาม
+//   • บิลไม่อยู่แล้ว (ถูกล้างตอนจ่าย) = แผนค้างเปล่า ๆ ไม่ผูกเอกสารอะไร → ถามว่าจะลบด้วยไหม
+//   บิลที่ PV ใบอื่นที่ยังอยู่จ่ายไว้ด้วย ไม่นับ (แผนยังถูกซ่อนเหมือนเดิม) · งวดที่จ่ายจริงแล้ว (ACTUAL) ไม่แตะ
+//   (โดนจริง 14 ธ.ค. 2569: ลบ PV ดอกเบี้ย ZICO/Lockwood แล้วแผน 354,000 กลับมาค้างที่ Bank Daily)
+function dxFeIsActual(f) {
+  return (f.ACTUAL_AMOUNT != null && f.ACTUAL_AMOUNT !== '') || f.STATUS === 'ACTUAL';
+}
+function pvOrphanApPlans(removedRows, data, extraRows) {
+  const gone = new Set((removedRows || []).map(r => r && r.id).filter(Boolean));
+  const docs = new Set();
+  (removedRows || []).forEach(p => pvSettledDocs(p).forEach(x => docs.add(x)));
+  if (!docs.size) return [];
+  (data.pvVouchers || []).forEach(p => { if (!gone.has(p.id)) pvSettledDocs(p).forEach(x => docs.delete(x)); });
+  (extraRows || []).forEach(p => pvSettledDocs(p).forEach(x => docs.delete(x)));   // PV ที่เข้ามาพร้อมกันตอนนำเข้า
+  if (!docs.size) return [];
+  const open = new Set((data.payables || []).map(r => String(r.vchno || '').trim()).filter(Boolean));
+  return (data.forecastEntries || []).filter(f => {
+    if (String(f.EXPENSE_TYPE || '').toUpperCase() !== 'AP' || dxFeIsActual(f)) return false;
+    const ref = String(f.REF_DOC || '').trim();
+    return !!ref && docs.has(ref) && !open.has(ref);
+  });
+}
+// config.removeCascade ของหน้า DATA PV — คืน null (ไม่มีอะไรต้องถาม) หรือ {ask, count, apply(d)}
+function pvRemoveCascade(removedRows, data, extraRows) {
+  const plans = pvOrphanApPlans(removedRows, data, extraRows);
+  if (!plans.length) return null;
+  const amt = (f) => Math.abs(Number(String(f.AMOUNT == null ? '' : f.AMOUNT).replace(/,/g, '')) || 0);
+  const sum = plans.reduce((s, f) => s + amt(f), 0);
+  const lines = plans.slice(0, 8).map(f => {
+    const who = String(f.DESCRIPTION || '').replace(/^จ่าย\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+    return `• ${String(f.REF_DOC || '').trim()}  ${who}  ${fmtNum(amt(f), 2)} บาท  (จ่าย ${fmtDate(f.PAYMENT_DATE) || '—'})`;
+  });
+  if (plans.length > 8) lines.push(`…และอีก ${plans.length - 8} รายการ`);
+  const ids = new Set(plans.map(f => f.id));
+  return {
+    count: plans.length,
+    ask: `ใบสำคัญจ่ายที่ลบ จ่ายบิลที่ไม่อยู่ในเจ้าหนี้คงค้างแล้ว แต่ยังมี "แผนจ่าย" ของบิลเหล่านั้นค้างอยู่ ${plans.length} รายการ รวม ${fmtNum(sum, 2)} บาท\n\n`
+      + lines.join('\n')
+      + `\n\nถ้าไม่ลบ แผนจะกลับมาโชว์และหักยอดที่ Bank Daily\n\nกด OK = ลบแผนเหล่านี้ด้วย\nกด Cancel = เก็บแผนไว้ (ลบแค่ใบสำคัญจ่าย)`,
+    apply: (d) => ({ ...d, forecastEntries: (d.forecastEntries || []).filter(f => !ids.has(f.id)) }),
+  };
+}
+
 function DataPVPage({ data, setData, toast }) {
   return (
     <DataCrudPage data={data} setData={setData} toast={toast} config={{
@@ -2331,6 +2399,8 @@ function DataPVPage({ data, setData, toast }) {
       skipMissingFn: (r) => r.Doc_Src === 'อนุมัติจ่าย',
       // ★ PO/WO ไม่มีในไฟล์จ่ายชำระหนี้ → ดึงจากเจ้าหนี้คงค้างด้วยเลขที่บิล (ดู pvPoEnrichImport)
       enrichImportRows: pvPoEnrichImport,
+      // ★ ลบ PV → ถามว่าจะลบแผนจ่ายที่จะเด้งกลับมาค้างที่ Bank Daily ด้วยไหม (ดู pvRemoveCascade)
+      removeCascade: pvRemoveCascade,
       banner: <PvPoBackfillBar data={data} setData={setData} toast={toast} />,
       previewSubFields: ['Payee', 'PO_No', 'cc_remark'],   // subtitle ใน preview
       addLabel: 'เพิ่ม PV',
@@ -3802,6 +3872,7 @@ function PaidApCleanupModal({ list, canDelete, onRemove, onClose }) {
       <div style={{ fontSize: 12, color: 'var(--ink-600)', lineHeight: 1.55, marginBottom: 10 }}>
         ใบเหล่านี้มีใบจ่ายในหน้า PV แล้ว จึงไม่ใช่เจ้าหนี้คงค้าง · ติ๊กเลือกรายการที่จะลบ (หรือ "เลือกทั้งหมด") แล้วกด <strong>ลบที่เลือก</strong>
         {' '}· เลข PO/WO ของบิลที่ลบจะถูกยกไปเก็บที่ใบจ่าย (PV) ให้ก่อน
+        {' '}· แผนจ่ายที่วางไว้ให้บิลเหล่านี้ (Bank Daily) ถูกลบไปด้วย — ใบจ่ายเป็นตัวแทนเงินที่ออกจริงแล้ว
         {!canDelete && <div style={{ marginTop: 6, color: 'var(--warn, #b45309)', fontWeight: 600 }}>ดูได้อย่างเดียว — การลบต้องเป็นสิทธิ์ที่แก้ไขข้อมูลได้</div>}
       </div>
       <div style={{ maxHeight: '58vh', overflow: 'auto', border: '1px solid var(--ink-100)', borderRadius: 8 }}>
@@ -5224,29 +5295,45 @@ function DataPayablePage({ data, setData, toast }) {
       : 'บันทึกการแก้ไขแล้ว');
   };
 
-  // ── ลบ AP → ต้องลบ "แผนจ่ายที่ผูกกัน" ของใบลอยไปด้วยเสมอ ────────────────────
-  //    ไม่งั้นยอดค้างอยู่ที่ Bank Daily ทั้งที่ลบรายการไปแล้ว (ผู้ใช้ต้องไปตามลบเองอีกที่)
-  //    เกณฑ์ผูก: forecastEntries.REF_DOC === payables.vchno (เฉพาะเลขที่ FLOAT-…)
-  //    งวดที่ "จ่ายจริงแล้ว" (ACTUAL) เก็บไว้ — เป็นเงินที่ออกจริง ไม่ใช่แค่แผน
-  const floatPlanImpact = (idSet) => {
-    const refs = new Set((data.payables || [])
-      .filter(r => idSet.has(r.id) && isFloatingAp(r))
-      .map(r => String(r.vchno || '').trim()).filter(Boolean));
-    if (!refs.size) return { refs, cut: 0, kept: 0 };
+  // ── ลบ AP → "แผนจ่ายที่ผูกกัน" (forecastEntries.REF_DOC === payables.vchno) ต้องตามไปด้วย ────
+  //    (1) ใบลอย (FLOAT-…) ลบทางไหนก็ลบแผนเสมอ — ไม่งั้นยอดค้างอยู่ที่ Bank Daily ทั้งที่ลบรายการไปแล้ว
+  //    (2) ล้างใบที่ "จ่ายแล้ว" (มี PV) ออก → ลบแผนด้วย: PV เป็นตัวแทนเงินที่ออกจริงแล้ว แผนหมดหน้าที่
+  //        เดิมเก็บแผนไว้แล้วพึ่ง Bank Daily ซ่อน (paidApSet จาก PV) → พอ PV ถูกลบทีหลัง แผนเด้งกลับมาโชว์
+  //        ทั้งที่บิลไม่อยู่ในเจ้าหนี้แล้ว (โดนจริง 14 ธ.ค. 2569: ดอกเบี้ย ZICO/Lockwood 354,000 ค้างที่ Bank Daily)
+  //    (3) ลบใบทั่วไปเอง (ไม่ใช่ใบลอย ไม่ได้จ่าย) → ไม่แตะแผน (ตามเดิม)
+  //    งวดที่ "จ่ายจริงแล้ว" (ACTUAL) เก็บไว้เสมอ — เป็นเงินที่ออกจริง ไม่ใช่แค่แผน
+  const apPlanRefs = (rows) => new Set((rows || []).map(r => String(r.vchno || '').trim()).filter(Boolean));
+  const apPlanImpact = (refs) => {
     let cut = 0, kept = 0;
-    (data.forecastEntries || []).forEach(f => {
+    const cutIds = [];
+    if (refs.size) (data.forecastEntries || []).forEach(f => {
       if (String(f.EXPENSE_TYPE || '').toUpperCase() !== 'AP') return;
       if (!refs.has(String(f.REF_DOC || '').trim())) return;
-      if (_feIsActual(f)) kept++; else cut++;
+      if (_feIsActual(f)) kept++; else { cut++; if (f.id) cutIds.push(f.id); }
     });
-    return { refs, cut, kept };
+    return { refs, cut, kept, cutIds };
   };
-  // ไม่มีใบลอยในชุดที่ลบ → คืน array เดิมทั้งดุ้น (อย่าแตะ/สร้างใหม่ กัน diff หลอกไปหา sync)
-  const dropFloatPlans = (d, refs) => (refs.size
-    ? (d.forecastEntries || []).filter(f => !(String(f.EXPENSE_TYPE || '').toUpperCase() === 'AP'
-        && refs.has(String(f.REF_DOC || '').trim()) && !_feIsActual(f)))
-    : d.forecastEntries);
-  const floatPlanNote = (imp) => (imp.cut ? ` · ลบแผนจ่ายที่ผูกกัน ${imp.cut} รายการ (ยอดหายจาก Bank Daily)` : '')
+  // ล้างใบจ่ายแล้วทีละมาก ๆ = ลบแผนจ่ายตามเยอะ → เกิน max(8, 50% ของตาราง) เกราะ mass-delete จะปัดทิ้งเงียบ ๆ
+  //   (แผนเด้งกลับตอน sync) ⇒ ยิง forceDeleteRows ตามหลัง setData เหมือนตัวเจ้าหนี้เอง
+  const forcePlanDeletes = (imp) => {
+    const total = (data.forecastEntries || []).length;
+    if (!imp.cutIds || !imp.cutIds.length || imp.cutIds.length <= Math.max(8, total * 0.5)) return;
+    if (!window.WTPData || typeof window.WTPData.forceDeleteRows !== 'function') return;
+    const list = imp.cutIds.slice();
+    setTimeout(() => { try { window.WTPData.forceDeleteRows('forecastEntries', list); } catch (_) {} }, 60);
+  };
+  const floatPlanImpact = (idSet) =>
+    apPlanImpact(apPlanRefs((data.payables || []).filter(r => idSet.has(r.id) && isFloatingAp(r))));
+  // ไม่มีแผนให้ลบ → คืน array เดิมทั้งดุ้น (อย่าแตะ/สร้างใหม่ กัน diff หลอกไปหา sync)
+  const dropFloatPlans = (d, refs) => {
+    if (!refs.size) return d.forecastEntries;
+    const list = d.forecastEntries || [];
+    const next = list.filter(f => !(String(f.EXPENSE_TYPE || '').toUpperCase() === 'AP'
+        && refs.has(String(f.REF_DOC || '').trim()) && !_feIsActual(f)));
+    return next.length === list.length ? d.forecastEntries : next;
+  };
+  // paid = ใบที่จ่ายแล้ว (แผนถูกซ่อนอยู่แล้ว ยอดที่ Bank Daily ไม่ขยับ) · ไม่ใช่ = ใบลอย (ยอดหายจาก Bank Daily)
+  const floatPlanNote = (imp, paid) => (imp.cut ? ` · ลบแผนจ่ายที่ผูกกัน ${imp.cut} รายการ` + (paid ? '' : ' (ยอดหายจาก Bank Daily)') : '')
     + (imp.kept ? ` · เก็บงวดที่จ่ายจริงแล้ว ${imp.kept} รายการไว้` : '');
 
   const remove = (id) => {
@@ -5280,12 +5367,13 @@ function DataPayablePage({ data, setData, toast }) {
   };
 
   // ลบใบเจ้าหนี้ที่จ่ายแล้ว "เฉพาะที่ติ๊กเลือก" ในป๊อปอัป PaidApCleanupModal (ป๊อปอัปยืนยันให้แล้ว ไม่ถามซ้ำ)
-  //   ยก PO/WO ของบิลที่กำลังจะลบไปใส่ PV ที่จ่ายมันก่อน (ลบแล้วหาไม่เจออีก) · ใบลอยในชุด = ลบแผนจ่ายที่ผูกกันด้วย
+  //   ยก PO/WO ของบิลที่กำลังจะลบไปใส่ PV ที่จ่ายมันก่อน (ลบแล้วหาไม่เจออีก)
+  //   ทุกใบในชุด (จ่ายแล้วทั้งหมด) = ลบแผนจ่ายที่ผูกกันด้วย — ดูเหตุผลที่ apPlanImpact ข้อ (2)
   //   ลบเกิน max(8, 50% ของตาราง) → ต้องยิง forceDeleteRows ไม่งั้นเกราะ mass-delete ปัดทิ้งเงียบ ๆ แล้วแถวเด้งกลับ
   const cleanPaid = (idsIn) => {
     const ids = new Set((idsIn || []).filter(Boolean));
     if (!ids.size) { toast('รายการที่เลือกไม่มี id — ลบไม่ได้'); return; }
-    const imp = floatPlanImpact(ids);
+    const imp = apPlanImpact(apPlanRefs((data.payables || []).filter(r => ids.has(r.id))));
     const total = (data.payables || []).length;
     setData(d => ({
       ...d,
@@ -5297,7 +5385,8 @@ function DataPayablePage({ data, setData, toast }) {
       const list = [...ids];
       setTimeout(() => { try { window.WTPData.forceDeleteRows('payables', list); } catch (_) {} }, 60);
     }
-    toast(`ล้างใบเจ้าหนี้ที่จ่ายแล้ว ${ids.size} รายการออกจากรายการคงค้างแล้ว` + floatPlanNote(imp));
+    forcePlanDeletes(imp);
+    toast(`ล้างใบเจ้าหนี้ที่จ่ายแล้ว ${ids.size} รายการออกจากรายการคงค้างแล้ว` + floatPlanNote(imp, true));
   };
 
   const resetImport = () => {
@@ -5397,6 +5486,13 @@ function DataPayablePage({ data, setData, toast }) {
     if (!p) return;
     const importedBy = dxCurrentUsername();
     const importedAt = new Date().toISOString();
+    // แผนจ่ายที่ต้องลบตาม: ใบที่จ่ายแล้ว (paidCut) ทุกใบ + ใบลอยใน "ใบที่หาย" ที่เลือกลบ — ดู apPlanImpact
+    //   ใบที่หาย (ไม่ใช่ใบลอย) ไม่แตะแผน: ยังไม่มี PV ยืนยันว่าจ่ายแล้ว
+    const planRefs = apPlanRefs([
+      ...p.paidCut.map(m => m.row).filter(Boolean),
+      ...(data.payables || []).filter(r => selectedMissing.has(r.id) && isFloatingAp(r)),
+    ]);
+    const planImp = apPlanImpact(planRefs);
     setData(d => {
       let next = [...(d.payables || [])];
       // update changed (merge ฟิลด์จากไฟล์เข้า row เดิม คง id)
@@ -5411,17 +5507,15 @@ function DataPayablePage({ data, setData, toast }) {
       p.paidCut.forEach(m => { if (m.row?.id) removeIds.add(m.row.id); });
       selectedMissing.forEach(id => removeIds.add(id));
       if (removeIds.size) next = next.filter(r => !removeIds.has(r.id));
-      // ตั้งหนี้ลอยที่ถูกลบในรอบนี้ → ลบแผนจ่ายที่ผูกกันด้วย (กันยอดค้างที่ Bank Daily)
-      const floatRefs = new Set((d.payables || [])
-        .filter(r => removeIds.has(r.id) && isFloatingAp(r))
-        .map(r => String(r.vchno || '').trim()).filter(Boolean));
       // บิลที่ถูกตัด/ลบในรอบนี้ → ยก PO/WO ไปใส่ PV ที่จ่ายมันก่อน (ลบแล้วหาไม่เจออีก)
       const pvVouchers = pvPoAbsorb(d.pvVouchers, (d.payables || []).filter(r => removeIds.has(r.id)));
-      return { ...d, payables: next, forecastEntries: dropFloatPlans(d, floatRefs), pvVouchers };
+      return { ...d, payables: next, forecastEntries: dropFloatPlans(d, planRefs), pvVouchers };
     });
+    forcePlanDeletes(planImp);
     const parts = [`เพิ่ม ${p.added.length}`, `แก้ ${p.changed.length}`];
     if (p.paidCut.length) parts.push(`ตัดจ่ายแล้ว ${p.paidCut.length}`);
     if (selectedMissing.size) parts.push(`ลบที่หาย ${selectedMissing.size}`);
+    if (planImp.cut) parts.push(`ลบแผนจ่ายที่ผูกกัน ${planImp.cut}`);
     toast(`นำเข้าสำเร็จ · ${parts.join(' · ')}`);
     resetImport();
   };
@@ -5964,7 +6058,7 @@ function DataPayablePage({ data, setData, toast }) {
                   display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'center', color: 'var(--ink-800)',
                 }}>
                   <span style={{ fontWeight: 700, color: 'var(--bad)' }}>💸 จ่ายแล้ว (มี PV):</span>
-                  {importPreview.paidCut.length > 0    && <span>ตัดออกจากรายการคงค้าง <strong>{importPreview.paidCut.length}</strong> รายการ</span>}
+                  {importPreview.paidCut.length > 0    && <span>ตัดออกจากรายการคงค้าง <strong>{importPreview.paidCut.length}</strong> รายการ (แผนจ่ายที่ผูกกันลบตาม)</span>}
                   {importPreview.paidImportSkipped > 0 && <span>ข้ามในไฟล์นำเข้า <strong>{importPreview.paidImportSkipped}</strong> รายการ</span>}
                 </div>
               )}
