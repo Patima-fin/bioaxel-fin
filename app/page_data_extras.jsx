@@ -20,6 +20,13 @@ function dxFmtDateTimeTH(iso) {
   const timePart = d.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
   return `${datePart} ${timePart} น.`;
 }
+// เทียบค่าเรียงลำดับ: ตัวเลขเทียบเลข · ข้อความเทียบแบบไทย+เลขในข้อความ (PS2 < PS10) · ค่าว่างไว้ท้าย
+function dxCmp(a, b) {
+  const na = a == null || a === '', nb = b == null || b === '';
+  if (na || nb) return na && nb ? 0 : na ? 1 : -1;
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).toLowerCase().localeCompare(String(b).toLowerCase(), 'th', { numeric: true });
+}
 // stamp ผู้แก้ไข + เวลา ลงในแถว — BIO เก็บทั้งแถวเป็น JSONB (data) ใน Supabase
 // ฟิลด์ updatedBy/updatedAt จึงติดไปกับแถวได้เลย ไม่ต้องแก้ schema/backend
 function dxStampMeta(row) {
@@ -103,7 +110,34 @@ function DataCrudPage({ data, setData, toast, config }) {
   };
 
   // config.hideRow(row, data) → true = ซ่อนจากการแสดงผล (ไม่แตะข้อมูลในชีต — แค่ไม่โชว์)
-  const rows = (data[config.dataKey] || []).filter(r => !(config.hideRow && config.hideRow(r, data)));
+  //   memo ตามตารางต้นทาง — โหมดรายใบ (groupView) จัดกลุ่มจาก rows ชุดนี้ ไม่ต้องทำใหม่ทุกครั้งที่หน้า render
+  const srcRows = data[config.dataKey];
+  const rows = dxMemo(
+    () => (srcRows || []).filter(r => !(config.hideRow && config.hideRow(r, data))),
+    [srcRows, config.hideRow ? data : null]
+  );
+
+  // ── โหมด "รายใบ" (config.groupView · 2026-12-17 หน้า DATA PV: 1 แถว = PV 1 ใบ กดขยายดูบิลที่ใบนั้นจ่าย) ──
+  //   ข้อมูลยังเป็นแถวเหมือนเดิม — แค่จัดกลุ่มตอนแสดงผล · ค้นหา/กรอง ยังทำที่ระดับแถว
+  //   แล้วเอา "ทั้งใบ" ที่มีแถวตรงอย่างน้อย 1 แถวมาแสดง
+  const gv = config.groupView || null;
+  const [viewMode, setViewModeRaw] = dxState(() => {
+    if (!gv) return 'line';
+    try { const v = localStorage.getItem(gv.storeKey); if (v === 'group' || v === 'line') return v; } catch (_) {}
+    return 'group';
+  });
+  const setViewMode = (m) => { setViewModeRaw(m); try { if (gv) localStorage.setItem(gv.storeKey, m); } catch (_) {} };
+  const grouped = !!gv && viewMode === 'group';
+  const [openGroups, setOpenGroups] = dxState(() => new Set());
+  const [flagOnly, setFlagOnly] = dxState(false);
+  const toggleGroupOpen = (k) => setOpenGroups(prev => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  const groupIdx = dxMemo(() => {
+    if (!gv) return null;
+    const m = new Map();
+    rows.forEach(r => { const k = gv.keyOf(r); let a = m.get(k); if (!a) m.set(k, a = []); a.push(r); });
+    return m;
+  }, [rows, !!gv]);
+  dxEffect(() => { setSelected(new Set()); }, [viewMode, flagOnly]);
 
   const filtered = dxMemo(() => {
     let xs = rows;
@@ -112,7 +146,9 @@ function DataCrudPage({ data, setData, toast, config }) {
     }
     if (query.trim()) {
       const q = query.toLowerCase();
-      xs = xs.filter(r => config.searchKeys.some(k => String(r[k] || '').toLowerCase().includes(q)));
+      // config.searchFn(row, q) = ค้นในฟิลด์ที่ไม่ใช่ข้อความตรง ๆ เพิ่ม (DATA PV: เลขบิลใน settles[])
+      xs = xs.filter(r => config.searchKeys.some(k => String(r[k] || '').toLowerCase().includes(q))
+        || (config.searchFn && config.searchFn(r, q)));
     }
     // Apply per-column filters (Excel-like)
     const activeKeys = Object.keys(colFilters).filter(k => colFilters[k] && colFilters[k].size > 0);
@@ -142,6 +178,51 @@ function DataCrudPage({ data, setData, toast, config }) {
     else { setSortKey(key); setSortDir('asc'); }
   };
   const sort = { key: sortKey, dir: sortDir };
+
+  // ── โหมดรายใบ: ใบที่มีแถวผ่านตัวกรองอย่างน้อย 1 แถว (ใบละ 1 แถว · ข้างในมีครบทุกแถวของใบ) ──
+  //   เรียงตามคอลัมน์ที่กด (sortValue ของคอลัมน์ระดับใบ) · ยังไม่กด = gv.defaultSort (ใหม่ → เก่า)
+  const groupsAll = dxMemo(() => {
+    if (!grouped) return [];
+    const hits = new Map(), order = [];
+    sortedFiltered.forEach(r => {
+      const k = gv.keyOf(r);
+      let h = hits.get(k);
+      if (!h) { hits.set(k, h = new Set()); order.push(k); }
+      h.add(r.id);
+    });
+    const out = order.map(k => {
+      const gr = (groupIdx && groupIdx.get(k)) || [];
+      const h = hits.get(k);
+      return { key: k, rows: gr, first: gr[0] || {}, hits: h, partial: h.size < gr.length };
+    });
+    const col = sortKey ? gv.columns.find(c => c.key === sortKey) : null;
+    if (col && col.sortValue) {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      out.sort((a, b) => dxCmp(col.sortValue(a), col.sortValue(b)) * dir);
+    } else if (!sortKey && gv.defaultSort) out.sort(gv.defaultSort);
+    return out;
+  }, [grouped, sortedFiltered, groupIdx, sortKey, sortDir]);
+  // gv.flagOf(g) → ใบที่ "ต้องตรวจ" (ปุ่มกรองเฉพาะใบเหล่านี้) · gv.version = ข้อมูลที่ใช้ตัดสิน (memo ของหน้า)
+  const flaggedGroups = dxMemo(
+    () => (grouped && gv.flagOf) ? groupsAll.filter(g => gv.flagOf(g)) : [],
+    [groupsAll, grouped, gv && gv.version]
+  );
+  const groups = flagOnly && gv && gv.flagOf ? flaggedGroups : groupsAll;
+  const toggleGroupSel = (g) => setSelected(prev => {
+    const n = new Set(prev);
+    const all = g.rows.every(r => n.has(r.id));
+    g.rows.forEach(r => { if (all) n.delete(r.id); else n.add(r.id); });
+    return n;
+  });
+  // นับในแท็บกรอง: โหมดรายใบนับเป็น "ใบ" (เลขไม่ซ้ำ) ไม่ใช่จำนวนแถว
+  const countOf = (list) => grouped ? new Set(list.map(gv.keyOf)).size : list.length;
+  const tabCounts = dxMemo(() => {
+    const byFilter = {};
+    (config.filters || []).forEach(f => { byFilter[f.key] = countOf(rows.filter(r => config.filterFn(r, f.key))); });
+    return { all: countOf(rows), byFilter };
+  }, [rows, grouped]);
+  // แถวที่ "เลือกทั้งหมด" ครอบ: โหมดรายใบ = ทุกแถวของทุกใบที่แสดง (เลือกใบ = เลือกทั้งใบ)
+  const selRows = dxMemo(() => grouped ? groups.flatMap(g => g.rows) : sortedFiltered, [grouped, groups, sortedFiltered]);
 
   const save = (row) => {
     const stamped = dxStampMeta(row);
@@ -188,6 +269,35 @@ function DataCrudPage({ data, setData, toast, config }) {
     });
     toast(`ลบแล้ว ${ids.size} รายการ` + cascadeNote(cas));
     setSelected(new Set());
+  };
+
+  // โหมดรายใบ: ลบทั้งใบ (ทุกแถวของใบ) — ถามยืนยัน + ของที่ผูกกัน (removeCascade) แบบเดียวกับลบทีละแถว
+  const removeGroup = (g) => {
+    const ids = new Set(g.rows.map(r => r.id).filter(id => id != null));
+    if (!ids.size) return;
+    if (!confirm(`ยืนยันการลบ ${g.first.PL_PV_No || 'ใบนี้'}${ids.size > 1 ? ` (${ids.size} แถว)` : ''}?`)) return;
+    const cas = askRemoveCascade(ids);
+    setData(d => {
+      const next = { ...d, [config.dataKey]: (d[config.dataKey] || []).filter(r => !ids.has(r.id)) };
+      return cas ? cas.apply(next) : next;
+    });
+    toast('ลบแล้ว' + cascadeNote(cas));
+  };
+  // โหมดรายใบ: จำนวนคอลัมน์ของตาราง + ของที่ส่งให้ส่วนรายละเอียดของใบ (config.groupView.renderDetail)
+  const tableCols = grouped
+    ? gv.columns.length + 1 + ((effectiveAllowDelete && bulkMode) ? 1 : 0)
+    : config.columns.length + ((!effectiveReadOnly || effectiveAllowDelete) ? 1 : 0) + ((effectiveAllowDelete && bulkMode) ? 1 : 0);
+  const groupCtx = {
+    query: query.trim().toLowerCase(),
+    openRow: (r) => setView(r),                            // กดบรรทัดในใบ = ป๊อปอัปดูข้อมูลเดิม
+    removeGroup: effectiveAllowDelete ? removeGroup : null,
+    // ไปที่ใบอื่น (เช่น บิลเดียวกันอยู่ใน PV อื่น): ล้างตัวกรอง → ค้นด้วยเลขนั้น → กางใบนั้นไว้
+    jump: (q, key) => {
+      setFilter('all'); setColFilters({}); setFlagOnly(false);
+      setQuery(q);
+      if (key) setOpenGroups(prev => { const n = new Set(prev); n.add(key); return n; });
+      if (!grouped) setViewMode('group');
+    },
   };
 
   const toggleSelectOne = (id) => {
@@ -827,15 +937,36 @@ function DataCrudPage({ data, setData, toast, config }) {
       <div className="card" style={{ padding: 14, marginBottom: 16, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
         {config.filters ? (
           <div className="tabnav">
-            <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>ทั้งหมด ({rows.length})</button>
+            <button className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>ทั้งหมด ({tabCounts.all})</button>
             {config.filters.map(f => (
-              <button key={f.key} className={filter === f.key ? 'active' : ''} onClick={() => setFilter(f.key)}>{f.label} ({rows.filter(r => config.filterFn(r, f.key)).length})</button>
+              <button key={f.key} className={filter === f.key ? 'active' : ''} onClick={() => setFilter(f.key)}>{f.label} ({tabCounts.byFilter[f.key] || 0})</button>
             ))}
           </div>
         ) : <div />}
-        <div className="tb-search" style={{ width: 300 }}>
-          <Icon name="search" size={14} />
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={config.searchPlaceholder || 'ค้นหา…'} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {gv && (
+            <div className="tabnav" title={gv.toggleHint || ''}>
+              <button className={grouped ? 'active' : ''} onClick={() => setViewMode('group')}>{gv.groupLabel || 'รายใบ'}</button>
+              <button className={!grouped ? 'active' : ''} onClick={() => setViewMode('line')}>{gv.lineLabel || 'รายบรรทัด'}</button>
+            </div>
+          )}
+          {grouped && gv.flagOf && (flaggedGroups.length > 0 || flagOnly) && (
+            <button className="btn btn-sm"
+              onClick={() => setFlagOnly(v => !v)}
+              title={gv.flagHint || ''}
+              style={{
+                height: 30, padding: '0 11px', fontSize: 12.5, fontWeight: 700, borderRadius: 8, cursor: 'pointer',
+                border: '1px solid ' + (flagOnly ? 'oklch(58% 0.16 60)' : 'color-mix(in oklch, oklch(58% 0.16 60) 45%, transparent)'),
+                background: flagOnly ? 'oklch(58% 0.16 60)' : 'color-mix(in oklch, oklch(58% 0.16 60) 9%, transparent)',
+                color: flagOnly ? '#fff' : 'oklch(45% 0.14 55)',
+              }}>
+              ⚠ {gv.flagLabel || 'ต้องตรวจ'} {fmtNum(flaggedGroups.length, 0)} {gv.unit || 'ใบ'}{flagOnly ? ' · ✕' : ''}
+            </button>
+          )}
+          <div className="tb-search" style={{ width: 300 }}>
+            <Icon name="search" size={14} />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={config.searchPlaceholder || 'ค้นหา…'} />
+          </div>
         </div>
       </div>
 
@@ -849,25 +980,55 @@ function DataCrudPage({ data, setData, toast, config }) {
                   <th style={{ width: 34, textAlign: 'center', padding: '6px 4px' }}>
                     <input
                       type="checkbox"
-                      checked={sortedFiltered.length > 0 && sortedFiltered.every(r => selected.has(r.id))}
+                      checked={selRows.length > 0 && selRows.every(r => selected.has(r.id))}
                       ref={el => {
                         if (el) {
-                          const some = sortedFiltered.some(r => selected.has(r.id));
-                          const all  = sortedFiltered.length > 0 && sortedFiltered.every(r => selected.has(r.id));
+                          const some = selRows.some(r => selected.has(r.id));
+                          const all  = selRows.length > 0 && selRows.every(r => selected.has(r.id));
                           el.indeterminate = some && !all;
                         }
                       }}
                       onChange={() => {
-                        const allSelected = sortedFiltered.length > 0 && sortedFiltered.every(r => selected.has(r.id));
+                        const allSelected = selRows.length > 0 && selRows.every(r => selected.has(r.id));
                         if (allSelected) setSelected(new Set());
-                        else setSelected(new Set(sortedFiltered.map(r => r.id)));
+                        else setSelected(new Set(selRows.map(r => r.id)));
                       }}
                       title="เลือกทั้งหมด"
                       style={{ cursor: 'pointer' }}
                     />
                   </th>
                 )}
-                {config.columns.map((c, i) => (
+                {grouped && (
+                  <th style={{ width: 34, textAlign: 'center', padding: '6px 2px' }}>
+                    {groups.length > 0 && (() => {
+                      const allOpen = groups.every(g => openGroups.has(g.key));
+                      return (
+                        <button type="button" className="btn-icon"
+                          title={allOpen ? 'ยุบทุกใบ' : 'ขยายทุกใบที่แสดงอยู่'}
+                          onClick={() => setOpenGroups(prev => {
+                            const n = new Set(prev);
+                            groups.forEach(g => { if (allOpen) n.delete(g.key); else n.add(g.key); });
+                            return n;
+                          })}
+                          style={{ width: 24, height: 24, fontSize: 11, color: 'var(--ink-500)' }}>
+                          {allOpen ? '▾' : '▸'}
+                        </button>
+                      );
+                    })()}
+                  </th>
+                )}
+                {(grouped ? gv.columns : config.columns).map((c, i) => (
+                  c.noFilter ? (
+                    <th key={'g' + i} style={{ width: c.width, textAlign: c.headerAlign || 'center', userSelect: 'none', cursor: c.sortValue ? 'pointer' : 'default' }}
+                      onClick={() => c.sortValue && toggleSort(c.key)}>
+                      {c.label}
+                      {c.sortValue && (
+                        <span style={{ opacity: sortKey === c.key ? 1 : 0.25, fontSize: 9, marginLeft: 4 }}>
+                          {sortKey === c.key && sortDir === 'desc' ? '▼' : '▲'}
+                        </span>
+                      )}
+                    </th>
+                  ) : (
                   <FilterableColHeader
                     key={i}
                     label={c.label}
@@ -884,15 +1045,49 @@ function DataCrudPage({ data, setData, toast, config }) {
                     allRows={rows}
                     getValue={colDisplay}
                   />
+                  )
                 ))}
-                {(!effectiveReadOnly || effectiveAllowDelete) && <th style={{ width: 110 }}></th>}
+                {!grouped && (!effectiveReadOnly || effectiveAllowDelete) && <th style={{ width: 110 }}></th>}
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 && (
-                <tr><td colSpan={config.columns.length + ((!effectiveReadOnly || effectiveAllowDelete) ? 1 : 0) + ((effectiveAllowDelete && bulkMode) ? 1 : 0)} style={{ padding: 36, textAlign: 'center' }} className="muted">ไม่พบข้อมูล</td></tr>
+              {(grouped ? groups : filtered).length === 0 && (
+                <tr><td colSpan={tableCols} style={{ padding: 36, textAlign: 'center' }} className="muted">
+                  {grouped && flagOnly ? `ไม่มี ${gv.unit || 'ใบ'} ที่${gv.flagLabel || 'ต้องตรวจ'}ในชุดที่กรองอยู่` : 'ไม่พบข้อมูล'}
+                </td></tr>
               )}
-              {sortedFiltered.map((row, _ri) => (
+              {grouped && groups.map(g => {
+                const open = openGroups.has(g.key);
+                const allSel = bulkMode && g.rows.length > 0 && g.rows.every(r => selected.has(r.id));
+                return (
+                  <React.Fragment key={'grp_' + g.key}>
+                    <tr style={{ cursor: 'pointer', background: allSel ? 'var(--brand-50)' : open ? 'color-mix(in oklch, var(--brand-500) 6%, transparent)' : undefined }}
+                      onClick={() => bulkMode ? toggleGroupSel(g) : toggleGroupOpen(g.key)}>
+                      {effectiveAllowDelete && bulkMode && (
+                        <td onClick={e => e.stopPropagation()} style={{ textAlign: 'center', padding: '6px 4px' }}>
+                          <input type="checkbox" checked={allSel} onChange={() => toggleGroupSel(g)} style={{ cursor: 'pointer' }}
+                            title={g.rows.length > 1 ? `เลือกทั้งใบ (${g.rows.length} แถว)` : 'เลือกใบนี้'} />
+                        </td>
+                      )}
+                      <td style={{ textAlign: 'center', padding: '6px 2px', color: open ? 'var(--brand-600)' : 'var(--ink-400)' }}
+                        onClick={e => { if (bulkMode) { e.stopPropagation(); toggleGroupOpen(g.key); } }}>
+                        <span style={{ display: 'inline-block', transition: 'transform .15s', transform: open ? 'rotate(90deg)' : 'none', fontSize: 11 }}>▶</span>
+                      </td>
+                      {gv.columns.map((c, i) => (
+                        <td key={i} style={{ textAlign: c.align || 'left' }}>{c.render(g)}</td>
+                      ))}
+                    </tr>
+                    {open && (
+                      <tr className="dx-group-detail">
+                        <td colSpan={tableCols} style={{ padding: 0, background: 'var(--ink-50)', cursor: 'default' }}>
+                          {gv.renderDetail(g, groupCtx)}
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+              {(grouped ? [] : sortedFiltered).map((row, _ri) => (
                 <tr key={(row.id != null ? row.id : 'r') + '_' + _ri}
                   style={{ cursor: 'pointer', background: selected.has(row.id) ? 'var(--brand-50)' : undefined }}
                   onClick={() => bulkMode ? toggleSelectOne(row.id) : setView(row)}>
@@ -941,7 +1136,7 @@ function DataCrudPage({ data, setData, toast, config }) {
                 </tr>
               ))}
             </tbody>
-            {config.footer && (
+            {config.footer && !grouped && (
               <tfoot>{config.footer(filtered)}</tfoot>
             )}
           </table>
@@ -968,7 +1163,9 @@ function DataCrudPage({ data, setData, toast, config }) {
           maxWidth: 'min(560px, calc(100vw - 32px))',
         }}>
           <div style={{ flex: 1, fontSize: 13 }}>
-            <strong>{selected.size}</strong> รายการถูกเลือก
+            {grouped
+              ? <><strong>{new Set(selRows.filter(r => selected.has(r.id)).map(gv.keyOf)).size}</strong> {gv.unit || 'ใบ'} ถูกเลือก{selected.size !== new Set(selRows.filter(r => selected.has(r.id)).map(gv.keyOf)).size ? ` · ${selected.size} แถว` : ''}</>
+              : <><strong>{selected.size}</strong> รายการถูกเลือก</>}
           </div>
           <button
             onClick={() => setSelected(new Set())}
@@ -2380,13 +2577,329 @@ function pvRemoveCascade(removedRows, data, extraRows) {
   };
 }
 
+// ─── DATA PV แบบ "รายใบ PV" (2026-12-17 · ยกจาก Water POG ปรับให้เข้ากับข้อมูล BIO) ─────────
+// ผู้ใช้ขอ: อยากเห็นเป็น PV แล้วกดดูย่อยได้ว่า PV นั้นจ่ายบิล (AP) อะไรบ้าง — ลดความผิดพลาดตอนเทียบยอด AP
+// กับยอดที่จ่ายจริงตาม PV. ข้อมูล BIO ต่างจาก POG: ไฟล์ "รายงานการจ่ายชำระหนี้" เก็บ 1 แถว/ใบจ่าย (เช็ค)
+// แล้วบิลที่จ่ายอยู่ใน settles[] ของแถว ⇒ รายละเอียดของใบ = settles[] (ไม่ใช่แถว PV+AP แบบ POG)
+// ใบอนุมัติจ่าย (AV/AE) ไม่มีบิลย่อย ⇒ แสดงตัวใบเองเป็นบรรทัดเดียว (เลขที่บิล = เลขที่ใบจ่าย · กติกา 'self'
+// เดียวกับ buildPayablePaidCheck) · แสดงผลอย่างเดียว ไม่แตะข้อมูล
+const PV_NOKEY = '(ไม่มีเลข PV) ';
+function pvGroupKey(r) {
+  const k = String((r && r.PL_PV_No) || '').trim().toUpperCase();
+  return k || (PV_NOKEY + (r && r.id));
+}
+const pvBillKey = (v) => String(v == null ? '' : v).trim().toUpperCase();
+// บิลเดียวกัน ยอดเท่ากัน อยู่ใน PV อื่นที่จ่ายห่างกันไม่เกินกี่วัน ⇒ "อาจจ่ายซ้ำ"
+//   (บิลที่ผ่อนจ่ายรายเดือนยอดเท่ากันทุกงวดห่างกัน ~30 วัน ต้องไม่ติด — ของจริง RR2402210002 จ่าย 15,125 ทุกเดือน)
+const PV_DUP_DAYS = 20;
+// "งวด N/M" ในหมายเหตุของใบจ่าย → { n, tot } · 2 ใบที่เป็นคนละงวดของสัญญาเดียวกัน (M เท่ากัน N ต่างกัน)
+//   ไม่ใช่จ่ายซ้ำ แม้ยอดเท่ากันและจ่ายห่างกันไม่กี่วัน (ของจริง: ค่างวดรถตัก 23/48 จ่าย 16/01 · 24/48 จ่าย 28/01 = จ่ายตามหลัง)
+//   ไม่จับวันที่ (16/01/2026 — มี "/" ต่อท้ายหรือนำหน้า) และต้อง N ≤ M
+function pvInstOf(r) {
+  const t = String((r && (r.cc_remark || r.Remark)) || '');
+  const m = t.match(/(?:^|[^\d\/])(\d{1,3})\s*\/\s*(\d{1,3})(?![\d\/])/);
+  if (!m) return null;
+  const n = +m[1], tot = +m[2];
+  return n >= 1 && n <= tot ? { n, tot } : null;
+}
+
+// บิลที่แถว PV นี้ไปจ่าย → [{ row, idx, doc, billno, billdate, refno, note, paid, fromSettle, self }]
+function pvBillLines(r) {
+  let s = r && r.settles;
+  if (typeof s === 'string') { try { s = JSON.parse(s); } catch (_) { s = null; } }
+  if (Array.isArray(s) && s.length) {
+    return s.map((b, i) => ({
+      row: r, idx: i, doc: String((b && (b.vchno || b.docno)) || '').trim(),
+      billno: (b && b.billno) || '', billdate: (b && b.billdate) || '', refno: (b && b.refno) || '',
+      note: (b && b.note) || '', paid: parseNum(b && b.paid), fromSettle: true, self: false,
+    }));
+  }
+  const ap = String((r && r.AP_No) || '').trim();
+  return [{
+    row: r, idx: 0, doc: ap || String((r && r.PL_PV_No) || '').trim(),
+    billno: '', billdate: (r && r.vchdate) || '', refno: (r && r.PO_No) || '', note: '',
+    paid: parseNum(r && r.Amount) || parseNum(r && r.Before_WHT) || parseNum(r && r.Total) || parseNum(r && r.Net_Amount),
+    fromSettle: false, self: !ap,
+  }];
+}
+const pvLineKey = (l) => (l.row && l.row.id) + '|' + l.idx;
+function pvDayGap(a, b) {
+  const da = parseDateFlexible(a), db = parseDateFlexible(b);
+  return da && db ? Math.abs(da - db) / 864e5 : Infinity;
+}
+
+// ตรวจทุกใบครั้งเดียวต่อข้อมูล PV/เจ้าหนี้ที่เปลี่ยน → { byPv: สรุปรายใบ, byLine: ปัญหารายบิล }
+//   ① ยอดบิลรวม ≠ ยอดตามใบรับของใบ (เกิน 1 บาท) → 'sum' (ผิด) — ไฟล์จริง 796 ใบตรงกันทุกใบ
+//      ⇒ ไม่ตรง = นำเข้าผิด/ไฟล์เพี้ยน ต้องตรวจ
+//   ② บิลเดียวกัน ยอดเท่ากัน อยู่ใน PV อื่นที่จ่ายห่างกัน ≤ PV_DUP_DAYS วัน → 'dup' (เตือน: อาจจ่ายซ้ำ)
+//      ยกเว้นหมายเหตุ 2 ใบบอกคนละงวด (pvInstOf: 23/48 กับ 24/48)
+//   ③ บิลเดียวกันอยู่ในหลาย PV (แบ่งจ่าย/ผ่อนจ่าย) → 'multi' (แจ้งเฉย ๆ พร้อมยอดจ่ายรวม · กดไปใบอื่นได้)
+//   ④ บิลยังอยู่ในเจ้าหนี้คงค้าง → 'open' (แจ้งเฉย ๆ — ใบที่จ่ายแล้วล้างออกที่หน้าเจ้าหนี้ แบนเนอร์ "จ่ายแล้ว")
+//   ①② นับเป็น "ต้องตรวจ" · ③④ ไม่นับ
+function pvBuildChecks(pvs, payables) {
+  const linesOf = new Map(), byBill = new Map();
+  (pvs || []).forEach(r => {
+    const ls = pvBillLines(r);
+    linesOf.set(r, ls);
+    const pv = pvGroupKey(r), d = String(r.Pmt_Date || '').slice(0, 10), inst = pvInstOf(r);
+    ls.forEach(l => {
+      const k = pvBillKey(l.doc);
+      if (!k || l.self) return;
+      let a = byBill.get(k);
+      if (!a) byBill.set(k, a = []);
+      a.push({ pv, date: d, paid: l.paid, inst });
+    });
+  });
+  const due = new Map();
+  (payables || []).forEach(p => {
+    const k = pvBillKey(p.vchno);
+    if (!k || /^FLOAT-/.test(k)) return;
+    due.set(k, (due.get(k) || 0) + parseNum(p.netpayment));
+  });
+  const byPv = new Map(), byLine = new Map();
+  (pvs || []).forEach(r => {
+    const key = pvGroupKey(r), d = String(r.Pmt_Date || '').slice(0, 10), inst = pvInstOf(r);
+    const otherInst = (x) => !!(inst && x.inst && inst.tot === x.inst.tot && inst.n !== x.inst.n);
+    let s = byPv.get(key);
+    if (!s) byPv.set(key, s = { net: 0, wht: 0, gross: 0, disc: 0, dep: 0, paid: 0, nBill: 0,
+      payees: [], banks: [], dates: [], approval: false, sumOff: [], nFlag: 0, nBad: 0 });
+    const gross = parseNum(r.Amount) || parseNum(r.Before_WHT) || parseNum(r.Total);
+    const ls = linesOf.get(r) || [];
+    const paid = ls.reduce((t, l) => t + l.paid, 0);
+    s.net += parseNum(r.Net_Amount); s.wht += parseNum(r.WHT); s.gross += gross;
+    s.disc += parseNum(r.Deduct); s.dep += parseNum(r.Down_payment); s.paid += paid; s.nBill += ls.length;
+    if (r.Doc_Src === 'อนุมัติจ่าย') s.approval = true;
+    const add = (arr, v) => { v = String(v == null ? '' : v).trim(); if (v && !arr.includes(v)) arr.push(v); };
+    add(s.payees, r.Payee); add(s.banks, r.Bank_AC); add(s.dates, d);
+    if (ls.some(l => l.fromSettle) && Math.abs(paid - gross) >= 1) {
+      s.sumOff.push({ row: r, gross, paid }); s.nFlag++; s.nBad++;
+    }
+    ls.forEach(l => {
+      const k = pvBillKey(l.doc), iss = [];
+      if (k && !l.self) {
+        const a = byBill.get(k) || [];
+        const others = [...new Set(a.filter(x => x.pv !== key).map(x => x.pv))];
+        if (others.length) {
+          const dupOf = [...new Set(a.filter(x => x.pv !== key && Math.abs(x.paid - l.paid) < 1
+            && pvDayGap(x.date, d) <= PV_DUP_DAYS && !otherInst(x)).map(x => x.pv))];
+          if (dupOf.length) iss.push({ type: 'dup', tone: 'warn', others: dupOf, paid: l.paid });
+          // ลิงก์ในชิป "จ่ายหลายใบ" ไม่ซ้ำกับใบที่ชิป "อาจจ่ายซ้ำ" ลิงก์ไว้แล้ว
+          iss.push({ type: 'multi', tone: 'info', others, links: others.filter(o => !dupOf.includes(o)),
+            n: others.length + 1, paid: a.reduce((t, x) => t + x.paid, 0) });
+        }
+      }
+      if (k && due.has(k)) iss.push({ type: 'open', tone: 'info', due: due.get(k) });
+      if (!iss.length) return;
+      byLine.set(pvLineKey(l), iss);
+      if (iss.some(i => i.tone !== 'info')) s.nFlag++;
+    });
+  });
+  return { byPv, byLine };
+}
+
+const PV_TONE = {
+  bad:  { c: 'var(--bad)',          bg: 'color-mix(in oklch, var(--bad) 12%, transparent)' },
+  warn: { c: 'oklch(50% 0.15 60)',  bg: 'color-mix(in oklch, oklch(62% 0.16 70) 16%, transparent)' },
+  info: { c: 'var(--ink-600)',      bg: 'var(--ink-100)' },
+};
+function PvChip({ tone, title, children, onClick }) {
+  const t = PV_TONE[tone] || PV_TONE.info;
+  return (
+    <span title={title} onClick={onClick}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 700, lineHeight: 1.5,
+        color: t.c, background: t.bg, borderRadius: 5, padding: '0 6px', whiteSpace: 'nowrap', cursor: onClick ? 'pointer' : 'inherit' }}>
+      {children}
+    </span>
+  );
+}
+// เลข PV ที่กดไปเปิดใบนั้นได้ (ใช้ในชิป "อาจจ่ายซ้ำ" / "จ่ายหลายใบ")
+function PvJumpLinks({ list, ctx, max }) {
+  const n = max || 2;
+  return <>
+    {list.slice(0, n).map(o => o.startsWith(PV_NOKEY)
+      ? <span key={o} style={{ fontWeight: 500 }}>ไม่มีเลข PV</span>
+      : <u key={o} style={{ fontFamily: 'ui-monospace', cursor: 'pointer' }} onClick={() => ctx.jump(o, o)}>{o}</u>)}
+    {list.length > n && <span>+{list.length - n}</span>}
+  </>;
+}
+
+// รายละเอียดของ PV 1 ใบ (กางจากแถวรายใบ): บิลทั้งหมดที่ใบนี้จ่าย + ยอดรวม + สิ่งที่ต้องตรวจ
+function PvGroupDetail({ g, ctx, chk }) {
+  const s = chk.byPv.get(g.key) || { payees: [], banks: [], dates: [], sumOff: [], gross: 0, wht: 0, disc: 0, dep: 0, net: 0, paid: 0 };
+  const lines = g.rows.flatMap(pvBillLines);
+  const multiPayee = s.payees.length > 1;
+  const q = ctx.query;
+  // บิลที่ตรงคำค้น (ไฮไลต์) — ไม่นับบรรทัดที่เป็นตัวใบเอง (ใบอนุมัติจ่าย: ค้นเลขใบแล้วเจออยู่แล้ว)
+  const hitOf = (l) => !!q && !l.self && [l.doc, l.billno, l.refno, l.note].some(v => String(v || '').toLowerCase().includes(q));
+  const nHit = q ? lines.filter(hitOf).length : 0;
+  const f = g.first;
+  const money = (v, strong) => <span style={{ fontVariantNumeric: 'tabular-nums', fontWeight: strong ? 700 : 500, color: v < 0 ? 'var(--bad)' : strong ? 'var(--ink-800)' : 'var(--ink-600)' }}>{fmtNum(v, 2)}</span>;
+  const th = { fontSize: 11, padding: '5px 8px', color: 'var(--ink-500)', fontWeight: 600, whiteSpace: 'nowrap', background: 'var(--ink-100)' };
+  const td = { padding: '5px 8px', fontSize: 12.5, borderTop: '1px solid var(--ink-100)', verticalAlign: 'top' };
+  const chq = String(f.Chq_No || '').trim();
+  const facts = [
+    f.Type_of_Pmt && String(f.Type_of_Pmt).trim(),
+    chq && `เลขที่เช็ค ${chq}${f.Chq_Date ? ' ลงวันที่ ' + fmtDate(f.Chq_Date) : ''}`,
+    s.banks.length && `บัญชี ${s.banks.join(', ')}`,
+  ].filter(Boolean);
+  const remark = String(f.cc_remark || f.Remark || '').trim();
+  const allSelf = lines.length > 0 && lines.every(l => l.self);
+  const hasSettle = lines.some(l => l.fromSettle);
+  // สะพานยอด: ยอดตามใบรับ − WHT − ส่วนลด − ตัดมัดจำ = จ่ายสุทธิ (โชว์เฉพาะตัวหักที่ไม่ใช่ 0)
+  const ded = [['WHT', s.wht], ['ส่วนลด', s.disc], ['ตัดมัดจำ', s.dep]].filter(([, v]) => Math.abs(v) >= 0.005);
+  const sumOk = !s.sumOff.length;
+  return (
+    <div style={{ padding: '10px 16px 14px 46px' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap', marginBottom: 7, fontSize: 12.5, color: 'var(--ink-600)' }}>
+        <b style={{ color: 'var(--ink-800)' }}>
+          {allSelf ? `${f.PL_PV_No || 'ใบนี้'} · ใบอนุมัติจ่าย (ไม่มีรายการบิลย่อย)` : `บิลที่ ${f.PL_PV_No || 'ใบนี้'} จ่าย · ${lines.length} บิล`}
+        </b>
+        {facts.length > 0 && <span>{facts.join(' · ')}</span>}
+        {nHit > 0 && <PvChip tone="info" title="บิลที่ตรงคำค้นมีพื้นสีเหลือง — แสดงครบทุกบิลของ PV นี้">ตรงคำค้น {nHit} บิล</PvChip>}
+        {s.dates.length > 1 && <PvChip tone="warn" title="PV ใบเดียวควรมีวันที่จ่ายเดียว — ตรวจว่านำเข้าไฟล์คนละรอบมาปนกันหรือไม่">วันที่จ่ายในใบไม่ตรงกัน: {s.dates.map(d => fmtDate(d)).join(', ')}</PvChip>}
+        {ctx.removeGroup && (
+          <button className="btn btn-ghost btn-sm" onClick={() => ctx.removeGroup(g)}
+            style={{ marginLeft: 'auto', padding: '2px 9px', fontSize: 12, color: 'var(--bad)' }} title="ลบใบนี้ออกจาก DATA PV">
+            <Icon name="trash" size={12} /> ลบ PV นี้
+          </button>
+        )}
+      </div>
+      {remark && <div style={{ fontSize: 12, color: 'var(--ink-500)', marginBottom: 7 }}>หมายเหตุ: {remark}</div>}
+      <div style={{ overflowX: 'auto', background: 'var(--surface)', border: '1px solid var(--ink-200)', borderRadius: 8 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>
+            <th style={{ ...th, width: 30, textAlign: 'center' }}>#</th>
+            <th style={{ ...th, textAlign: 'left' }}>{allSelf ? 'เลขที่ใบจ่าย' : 'เลขที่บิล (AP)'}</th>
+            <th style={{ ...th, textAlign: 'left' }}>เลขที่บิลผู้ขาย</th>
+            <th style={{ ...th, textAlign: 'center' }}>วันที่บิล</th>
+            <th style={{ ...th, textAlign: 'left' }}>PO / WO</th>
+            {multiPayee && <th style={{ ...th, textAlign: 'left' }}>ผู้รับเงิน</th>}
+            <th style={{ ...th, textAlign: 'left' }}>หมายเหตุ</th>
+            <th style={{ ...th, textAlign: 'right' }}>{hasSettle ? 'ยอดจ่ายบิล' : 'ยอด'}</th>
+            <th style={{ ...th, textAlign: 'left' }}>ตรวจ</th>
+          </tr></thead>
+          <tbody>
+            {lines.map((l, i) => {
+              const iss = chk.byLine.get(pvLineKey(l)) || [];
+              const po = pvPoTokens(l.refno);
+              const hasLink = iss.some(x => x.type === 'dup' || x.type === 'multi');
+              return (
+                <tr key={pvLineKey(l) + '_' + i} onClick={() => ctx.openRow(l.row)} title="กดเพื่อดูข้อมูลเต็มของ PV"
+                  style={{ cursor: 'pointer', background: hitOf(l) ? 'color-mix(in oklch, oklch(85% 0.15 95) 35%, transparent)' : undefined }}>
+                  <td style={{ ...td, textAlign: 'center', color: 'var(--ink-400)' }}>{i + 1}</td>
+                  <td style={{ ...td, fontFamily: 'ui-monospace', fontWeight: 700, color: 'var(--brand-700)', whiteSpace: 'nowrap' }}>{l.doc || <span className="muted">—</span>}</td>
+                  <td style={{ ...td, fontFamily: 'ui-monospace', whiteSpace: 'nowrap', color: 'var(--ink-600)' }}>{l.billno || <span className="muted">—</span>}</td>
+                  <td style={{ ...td, textAlign: 'center', whiteSpace: 'nowrap' }}>{l.billdate ? fmtDate(l.billdate) : <span className="muted">—</span>}</td>
+                  <td style={{ ...td, fontFamily: 'ui-monospace', whiteSpace: 'nowrap' }} title={po.join(', ')}>
+                    {po.length ? <>{po[0]}{po.length > 1 && <span style={{ color: 'var(--ink-400)' }}> +{po.length - 1}</span>}</> : <span className="muted">—</span>}
+                  </td>
+                  {multiPayee && <td style={{ ...td, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={l.row.Payee}>{l.row.Payee || '—'}</td>}
+                  <td style={{ ...td, maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--ink-600)' }} title={l.note}>{l.note || <span className="muted">—</span>}</td>
+                  <td style={{ ...td, textAlign: 'right' }}>{money(l.paid, true)}</td>
+                  <td style={td} onClick={e => { if (hasLink) e.stopPropagation(); }}>
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      {iss.map((x, k) => x.type === 'dup' ? (
+                        <PvChip key={k} tone="warn"
+                          title={`บิลนี้ยอด ${fmtNum(x.paid, 2)} ถูกจ่ายด้วยยอดเท่ากันใน PV อื่นที่จ่ายห่างกันไม่เกิน ${PV_DUP_DAYS} วัน — ตรวจว่าจ่ายซ้ำหรือไม่ · กดเลข PV เพื่อเปิดใบนั้น`}>
+                          อาจจ่ายซ้ำกับ: <PvJumpLinks list={x.others} ctx={ctx} />
+                        </PvChip>
+                      ) : x.type === 'multi' ? (
+                        <PvChip key={k} tone="info"
+                          title={`บิลนี้ถูกจ่ายใน PV ${x.n} ใบ รวม ${fmtNum(x.paid, 2)} บาท (แบ่งจ่าย/ผ่อนจ่าย) · กดเลข PV เพื่อเปิดใบนั้น`}>
+                          จ่าย {x.n} ใบ รวม {fmtNum(x.paid, 2)}{x.links.length > 0 && <> · <PvJumpLinks list={x.links} ctx={ctx} /></>}
+                        </PvChip>
+                      ) : (
+                        <PvChip key={k} tone="info"
+                          title={`บิลนี้ยังอยู่ในเจ้าหนี้คงค้าง ยอดค้าง ${fmtNum(x.due, 2)} — ถ้าจ่ายครบแล้ว หน้าเจ้าหนี้คงค้างจะขึ้นแบนเนอร์ "จ่ายแล้ว" ให้ล้างออก`}>
+                          ยังอยู่ในเจ้าหนี้คงค้าง {fmtNum(x.due, 2)}
+                        </PvChip>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot><tr>
+            <td colSpan={multiPayee ? 7 : 6} style={{ ...td, borderTop: '1.5px solid var(--ink-200)', fontWeight: 700, color: 'var(--ink-700)' }}>
+              {hasSettle ? `รวม ${lines.length} บิล` : 'รวม'}
+              {hasSettle && (sumOk
+                ? <span style={{ fontWeight: 500, color: 'var(--good)', marginLeft: 8 }}>✓ เท่ายอดตามใบรับ</span>
+                : <span style={{ marginLeft: 8 }}><PvChip tone="bad" title="ยอดจ่ายบิลรวมควรเท่ายอดตามใบรับของใบจ่ายเสมอ (ไฟล์จริงตรงกันทุกใบ) — ไม่ตรง = นำเข้าผิดหรือไฟล์เพี้ยน ลองนำเข้าไฟล์ช่วงนี้ใหม่">
+                    ไม่เท่ายอดตามใบรับ {fmtNum(s.gross, 2)} · ต่าง {fmtNum(s.paid - s.gross, 2)}
+                  </PvChip></span>)}
+            </td>
+            <td style={{ ...td, borderTop: '1.5px solid var(--ink-200)', textAlign: 'right', fontSize: 13.5 }}>{money(s.paid, true)}</td>
+            <td style={{ ...td, borderTop: '1.5px solid var(--ink-200)' }}></td>
+          </tr></tfoot>
+        </table>
+      </div>
+      <div style={{ marginTop: 7, fontSize: 12, color: 'var(--ink-600)', display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'baseline' }}>
+        <span>ยอดตามใบรับ <b style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtNum(s.gross, 2)}</b></span>
+        {ded.map(([lb, v]) => <span key={lb}>− {lb} <b style={{ fontVariantNumeric: 'tabular-nums' }}>{fmtNum(v, 2)}</b></span>)}
+        <span>= เงินออกจริง (จ่ายสุทธิ) <b style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--ink-800)', fontSize: 13 }}>{fmtNum(s.net, 2)}</b></span>
+      </div>
+    </div>
+  );
+}
+
 function DataPVPage({ data, setData, toast }) {
+  // ตรวจครั้งเดียวต่อข้อมูลที่เปลี่ยน — ใช้ทั้งคอลัมน์รายใบ ปุ่ม "ต้องตรวจ" และรายละเอียดในใบ
+  const pvChk = dxMemo(() => pvBuildChecks(data.pvVouchers, data.payables), [data.pvVouchers, data.payables]);
+  const pvSum = (g) => pvChk.byPv.get(g.key) || { net: 0, wht: 0, nBill: 0, payees: [], banks: [], dates: [], approval: false, sumOff: [], nFlag: 0, nBad: 0 };
   return (
     <DataCrudPage data={data} setData={setData} toast={toast} config={{
       title: 'DATA PV · Payment Voucher',
       sub: 'รายการจ่ายเงินจริง · โยนไฟล์ XML "รายงานการจ่ายชำระหนี้" (EXPRESS) ได้เลย · WHT เกิดตอนจ่าย',
       dataKey: 'pvVouchers',
       trackFreshness: true,   // โชว์ "อัปเดตล่าสุดเมื่อไหร่/โดยใคร" ที่หัวหน้า
+      // ★ รายใบ PV (2026-12-17): PV ละ 1 แถว กดเพื่อดูบิลที่ใบนั้นจ่าย (settles[]) + ตัวตรวจยอด/จ่ายซ้ำ
+      groupView: {
+        storeKey: 'bio.pv.view',                 // จำโหมดที่เลือกไว้ต่อเครื่อง
+        groupLabel: 'รายใบ PV',
+        lineLabel: 'รายแถว (แบบเดิม)',
+        toggleHint: 'รายใบ PV = PV ละ 1 แถว กดเพื่อดูว่าจ่ายบิล (AP) อะไรบ้าง · รายแถว = ตารางแบบเดิม',
+        unit: 'PV',
+        keyOf: pvGroupKey,
+        version: pvChk,
+        flagOf: (g) => pvSum(g).nFlag > 0,
+        flagLabel: 'ต้องตรวจ',
+        flagHint: `PV ที่ยอดบิลรวมไม่เท่ายอดตามใบรับ หรือมีบิลที่อาจจ่ายซ้ำ (บิลเดียวกัน ยอดเท่ากัน อยู่ใน PV อื่นที่จ่ายห่างกันไม่เกิน ${PV_DUP_DAYS} วัน) — กดเพื่อดูเฉพาะใบเหล่านี้`,
+        // ยังไม่กดเรียง = วันที่จ่ายใหม่ → เก่า แล้วเลข PV มาก → น้อย
+        defaultSort: (a, b) => String(b.first.Pmt_Date || '').localeCompare(String(a.first.Pmt_Date || '')) || dxCmp(b.key, a.key),
+        columns: [
+          { key: 'Pmt_Date', label: 'วันที่จ่าย', width: 100, align: 'center',
+            sortValue: g => String(g.first.Pmt_Date || ''), render: g => g.first.Pmt_Date ? fmtDate(g.first.Pmt_Date) : <span className="muted">—</span> },
+          { key: 'PL_PV_No', label: 'เลขที่ PV', width: 130, align: 'center', sortValue: g => g.key,
+            render: g => g.first.PL_PV_No
+              ? <span style={{ fontFamily: 'ui-monospace', color: 'var(--brand-700)', fontWeight: 700 }}>{g.first.PL_PV_No}</span>
+              : <span className="muted">ไม่มีเลข PV</span> },
+          { key: 'Payee', label: 'ผู้รับเงิน', sortValue: g => pvSum(g).payees[0] || '',
+            render: g => { const p = pvSum(g).payees; return p.length
+              ? <span title={p.join('\n')}>{p[0]}{p.length > 1 && <span style={{ color: 'var(--ink-400)', fontWeight: 600 }}> +{p.length - 1} ราย</span>}</span>
+              : <span className="muted">—</span>; } },
+          { key: '__nBill', label: 'บิลที่จ่าย', width: 120, align: 'center', noFilter: true, sortValue: g => pvSum(g).nBill,
+            render: g => { const s = pvSum(g); const self = g.rows.every(r => r.Doc_Src === 'อนุมัติจ่าย' && !(Array.isArray(r.settles) && r.settles.length)); return (
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                {self
+                  ? <span title="มาจากใบอนุมัติจ่าย (ไม่มีดีเทลบิล/WHT)" style={{ display: 'inline-block', padding: '1px 7px', borderRadius: 9, background: 'color-mix(in oklch, oklch(60% 0.18 75) 14%, transparent)', color: 'oklch(48% 0.16 70)', fontWeight: 600, fontSize: 11 }}>ใบอนุมัติ</span>
+                  : <span style={{ fontWeight: 700, color: 'var(--ink-700)' }}>{s.nBill} บิล</span>}
+                {s.nFlag > 0 && <PvChip tone={s.nBad > 0 ? 'bad' : 'warn'} title={`มี ${s.nFlag} จุดที่ต้องตรวจ — กดแถวเพื่อดู`}>⚠ {s.nFlag}</PvChip>}
+              </span>
+            ); } },
+          { key: '__wht', label: 'WHT', width: 90, align: 'right', headerAlign: 'right', noFilter: true, sortValue: g => pvSum(g).wht,
+            render: g => { const w = pvSum(g).wht; return <span style={{ color: w ? 'oklch(58% 0.17 70)' : 'var(--ink-300)', fontVariantNumeric: 'tabular-nums' }}>{w ? fmtNum(w, 2) : '—'}</span>; } },
+          { key: 'Net_Amount', label: 'ยอดจ่ายสุทธิ (ทั้งใบ)', width: 150, align: 'right', headerAlign: 'right', noFilter: true, sortValue: g => pvSum(g).net,
+            render: g => { const v = pvSum(g).net; return <span style={{ fontWeight: 700, color: v < 0 ? 'var(--bad)' : 'var(--ink-800)', fontVariantNumeric: 'tabular-nums' }}>{fmtNum(v, 2)}</span>; } },
+          { key: 'cc_remark', label: 'หมายเหตุ', sortValue: g => String(g.first.cc_remark || ''),
+            render: g => { const t = String(g.first.cc_remark || g.first.Remark || '').trim(); return t
+              ? <span title={t} style={{ display: 'inline-block', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>{t}</span>
+              : <span className="muted">—</span>; } },
+        ],
+        renderDetail: (g, ctx) => <PvGroupDetail g={g} ctx={ctx} chk={pvChk} />,
+      },
+      // ค้นเลขบิลที่ใบจ่ายไปจ่ายได้ด้วย (อยู่ใน settles[] ไม่ใช่คอลัมน์ตรง ๆ) — เจอแล้วขึ้นทั้งใบ
+      searchFn: (r, q) => pvBillLines(r).some(l => l.fromSettle && [l.doc, l.billno, l.refno, l.note].some(v => String(v || '').toLowerCase().includes(q))),
 
       importSourceNote: 'ต้องลง 2 ไฟล์ให้ครบ: (1) .xml "รายงานการจ่ายชำระหนี้ เรียงตามวันที่จ่ายเงิน" = ตัวหลัก (ยอดสุทธิ = เช็คจ่าย หัก WHT แล้ว · 1 เช็ค = 1 แถว · เก็บบิลที่จ่ายไว้ดูได้ · ใบยกเลิก (*) ตัดออกให้) → (2) .xml "รายงานอนุมัติจ่าย (ไม่มีดีเทล)" = เติมใบที่ไม่เข้ารายงาน PS (AV จ่ายมัดจำ/ทดรอง, AE) · ระบบดูหัวตารางแล้วรู้เองว่าไฟล์ไหน · หรือวาง RAW จาก AP รายงาน 4.3',
       // ★ ตัวอ่าน XML — เลือกเองระหว่างรายงานมีดีเทล (2 ชั้น PS/บิลย่อย → settles[]) กับใบอนุมัติจ่าย
@@ -2405,7 +2918,7 @@ function DataPVPage({ data, setData, toast }) {
       previewSubFields: ['Payee', 'PO_No', 'cc_remark'],   // subtitle ใน preview
       addLabel: 'เพิ่ม PV',
       singular: 'PV',
-      searchPlaceholder: 'ค้นหา PL_PV_No / Payee / AP_No / PO-WO / Ref_Code…',
+      searchPlaceholder: 'ค้นหา PL_PV_No / Payee / เลขที่บิล (AP) / PO-WO / Ref_Code…',
       searchKeys: ['PL_PV_No', 'Payee', 'AP_No', 'PO_No', 'Ref_Code', 'cc_remark'],
       filters: [
         { key: 'HRD', label: 'HRD' }, { key: 'FIN', label: 'FIN' },
@@ -2485,8 +2998,12 @@ function DataPVPage({ data, setData, toast }) {
         const byRef = {};
         rows.forEach(r => { const k = r.Ref_Code || '?'; byRef[k] = (byRef[k]||0) + parseNum(r.Net_Amount); });
         const topRef = Object.entries(byRef).sort((a,b)=>b[1]-a[1])[0] || ['—', 0];
+        // นับเป็นใบ PV จริง (เลขไม่ซ้ำ) + บอกจำนวนบิลที่จ่ายข้างใต้
+        const nPv = new Set(rows.map(pvGroupKey)).size;
+        const nBill = rows.reduce((t, r) => t + pvBillLines(r).length, 0);
         return [
-          { label: 'จำนวน PV',        value: rows.length, unit: ' รายการ', digits: 0, icon: 'invoice', accent: 'var(--brand-500)' },
+          { label: 'จำนวน PV',        value: nPv, unit: ' ใบ', digits: 0, icon: 'invoice', accent: 'var(--brand-500)',
+            delta: `จ่าย ${fmtNum(nBill, 0)} บิล` },
           { label: 'ยอดสุทธิรวม',     value: total,     accent: 'var(--bad)', icon: 'arrow_up' },
           { label: 'เดือนนี้',         value: thisMonth, accent: 'oklch(60% 0.18 295)', icon: 'coin' },
           { label: `Ref สูงสุด: ${topRef[0]}`, value: topRef[1], accent: 'oklch(70% 0.16 75)', icon: 'money' },
