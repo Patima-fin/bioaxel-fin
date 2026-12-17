@@ -246,6 +246,23 @@ function bdArStatusMeta(code) {
 /* Normalize pvVouchers (DATA PV · Payment Voucher) — รายการจ่ายจริงจากบัญชี
  * เอกสารออกแล้ว (มี PL_PV_No) ผูกบัญชีด้วย Bank_AC; ลงการ์ดเป็น outflow ตาม Pmt_Date
  * (รองรับ field จาก bankTransfers เดิมด้วย: paydate/remark) */
+/* "ข้อมูลรายการ" ของ PV = จ่ายค่าอะไร — หมายเหตุใน PV (cc_remark ก่อน แบบหน้า DATA PV / Cash Flow)
+ *   ไม่มีหมายเหตุ → ชื่อโครงการ/แผนกจากช่อง Project_Dpt ("Project : (job) ชื่อ (Ref) (005)" / "Department : (RAD) ชื่อ")
+ *   ผู้ใช้ขอ 2026-12-15 (ทำที่ Water POG ก่อน): กดดูรายการ PV แล้วเห็นแต่เลขเช็ค ไม่รู้ว่าจ่ายค่าอะไร
+ *   ★ เก็บแยกในช่อง desc ไม่ใช่ remark — bdRowCat เอา sub/remark ไปหาคำสำคัญจัดหมวด ห้ามให้ยอดรายหมวดขยับ */
+function bdPvDesc(t) {
+  if (!t) return '';
+  const s = String(t.cc_remark || t.Remark || t.remark || '').replace(/\s+/g, ' ').trim();
+  if (s) return s;
+  const pd = String(t.Project_Dpt || '').replace(/\s+/g, ' ').trim();
+  const m = pd.match(/^(Project|Department)\s*:\s*(?:\(([^)]*)\)\s*)?(.*?)(?:\s*\([^()]*\))*\s*$/i);
+  if (!m) return '';
+  const dept = /^dep/i.test(m[1]);
+  const name = (m[3] || '').trim() || (m[2] || '').trim();
+  if (!name) return '';
+  return (dept ? 'แผนก ' : 'โครงการ ') + (dept && m[2] && m[3] ? m[2].trim() + ' ' : '') + name;
+}
+
 function bdNormPV(t) {
   return {
     id:      t.id,
@@ -259,6 +276,7 @@ function bdNormPV(t) {
     chqDate: bdToISO(t.Chq_Date),
     bankAc:  t.Bank_AC || '',
     remark:  t.Remark || t.cc_remark || t.remark || '',
+    desc:    bdPvDesc(t),
     raw:     t,
   };
 }
@@ -353,25 +371,26 @@ function bdBuildAccountView(acct, matchedChecks, matchedForecasts, matchedTransf
               && !(p.apNo && countedAP.has(String(p.apNo).trim())))
     .forEach(p => {
       const key = (p.pvNo || p.id || '') + '@' + p.date;
-      const g = pvGroups[key] || (pvGroups[key] = { pvNo: p.pvNo, date: p.date, payee: '', amount: 0, aps: [], chqs: [], raws: [], guess: false });
+      const g = pvGroups[key] || (pvGroups[key] = { pvNo: p.pvNo, date: p.date, payee: '', amount: 0, aps: [], descs: [], raws: [], guess: false });
       if (p.acctGuess) g.guess = true;   // ใบที่เอกสารไม่ระบุบัญชี — ลงบัญชีหลักให้ (ดู bdMainPayAccount)
       g.amount += Math.abs(p.amount);
       if (!g.payee && p.payee) g.payee = p.payee;
       if (p.apNo) g.aps.push(p.apNo);
-      if (p.chqNo && g.chqs.indexOf(p.chqNo) < 0) g.chqs.push(p.chqNo);
+      if (p.desc && g.descs.indexOf(p.desc) < 0) g.descs.push(p.desc);
       g.raws.push(p);
     });
   Object.keys(pvGroups).forEach(key => {
     const g = pvGroups[key];
     // sub: ไม่ใส่คำว่า "PV" นำหน้า — มีป้าย PV + เลขที่ขึ้นต้นด้วย PV อยู่แล้ว (กันคำซ้ำ)
+    //   ไม่ใส่เลขเช็คแล้ว (ผู้ใช้ 2026-12-15) — โชว์ "ข้อมูลรายการ" (desc) แทน · การกันนับซ้ำกับการ์ดเช็คยังใช้ p.chqNo ในตัวกรองด้านบน
     const sub = (g.pvNo || '—')
               + (g.aps.length > 1 ? ' • รวม ' + g.aps.length + ' รายการ' : (g.aps[0] ? ' • ' + g.aps[0] : ''))
-              + (g.chqs.length ? ' • เช็ค ' + g.chqs.join(', ') : '')
               + (g.guess ? ' • เอกสารไม่ระบุบัญชี' : '');
     items.push({
       date: g.date, signed: -Math.abs(g.amount), kind: 'pv', ref: g.pvNo,
       title: g.payee || 'จ่ายตาม PV',
       sub,
+      desc: g.descs.slice(0, 3).join(' / ') + (g.descs.length > 3 ? ' / … (+' + (g.descs.length - 3) + ')' : ''),
       status: 'pv', raw: g.raws.length === 1 ? g.raws[0] : { _pvGroup: true, pvNo: g.pvNo, date: g.date, amount: g.amount, items: g.raws },
       creditor: bdVendorCanon(g.payee || ''),
     });
@@ -866,6 +885,7 @@ function BDItemRow({ it, top, onItemEdit, label, sub, hideTag, indent }) {
             {label != null ? label : it.title}
             {editable && <span style={{ marginLeft:6, fontSize:10, color:'#a5b4fc' }}>✏️</span>}
           </div>
+          {it.desc ? <div style={{ fontSize:11, color:'#475569', lineHeight:1.35, wordBreak:'break-word' }}>{it.desc}</div> : null}
           <div style={{ fontSize:10, color:'#94a3b8' }}>{sub != null ? sub : it.sub}</div>
           {it.remark ? <div style={{ fontSize:10, color:'#64748b', marginTop:1 }}>📝 {it.remark}</div> : null}
         </div>
@@ -2692,15 +2712,17 @@ function BDMainSummary({ views, today, periodStart, periodEnd, periodLabel, peri
                             .slice().sort((a, b) => (a.it.date || '') < (b.it.date || '') ? -1 : 1);
       docs.forEach((e, j) => {
         const it = e.it, dk = bdDocKey(it);
-        const note = [it.sub, it.remark].filter(Boolean).join(' · ');
+        // desc (ข้อมูลรายการของ PV) ขึ้นก่อน แล้วค่อยเลขเอกสาร
+        //   ข้อความยาวขึ้นบรรทัดใหม่ ไม่ตัดด้วย … (ผู้ใช้ 2026-12-15: กางทั้งหมดเพื่ออ่านรายละเอียด)
+        const note = [it.desc, it.sub, it.remark].filter(Boolean).join(' · ');
         body.push(
           <tr key={kp + 'g' + k + 'd' + j} style={{ background: SK.subBg, fontSize: fz(11.5) }}>
             <td style={{ padding: pad('4px 12px'), paddingLeft: padLeft + sp(26), borderLeft: '2px solid ' + SK.rail,
               color: 'var(--ink-500)', fontSize: fz(11.5) }}>
-              <div title={note} style={{ display: 'flex', alignItems: 'center', gap: 7,
-                maxWidth: canMove && catMode ? 560 : 430, whiteSpace: 'nowrap', overflow: 'hidden' }}>
-                <span style={{ flex: 'none' }}>{bdShortDate(it.date)}</span>
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{note || (it.title || '—')}</span>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 7,
+                maxWidth: canMove && catMode ? 560 : 430 }}>
+                <span style={{ flex: 'none', whiteSpace: 'nowrap' }}>{bdShortDate(it.date)}</span>
+                <span style={{ minWidth: 0, whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }}>{note || (it.title || '—')}</span>
                 {canMove ? ovBadge([dk], '') : null}
                 {canMove && many ? catSelect({ doc: !!dk, vendor: false }, [dk], g.key) : null}
               </div>
@@ -2886,6 +2908,33 @@ function BDMainSummary({ views, today, periodStart, periodEnd, periodLabel, peri
   line(body, 'เงินคงเหลือสุทธิ', r => r.net, { rowKey: 'net', bold: true, topRule: true, rowBg: SK.netBg,
     color: T.net < 0 ? SK.red : SK.navy, totColor: T.net < 0 ? SK.red : SK.navy });
 
+  /* ── กางทั้งหมด / ย่อทั้งหมด (ผู้ใช้ขอ 2026-12-15 — ทำที่ Water POG ก่อน: อยากอ่านรายละเอียดทุกรายการในคลิกเดียว) ──
+   * กาง = คาดรับเงินเข้า + ค่าใช้จ่ายถึงกำหนดชำระ → ทุกหมวด → ทุกเจ้าหนี้ (เห็นรายใบ) + โอนระหว่างบัญชี
+   * ไม่กาง "เงินคงเหลือสุทธิ" — เป็นวิธีคิด ไม่ใช่รายการ · ทุกแถวกางแบบ "ทุกบัญชี" (scope = null)
+   * ⚠️ คีย์ต้องตรงกับที่ line/catLines/itemLines ใช้: 'in'/'out'/'tf' · 'cat'+หมวด · kp + '|' + g.key (bdGroupByCreditor) */
+  const allOpenTargets = () => {
+    const ex = {}, ec = {}, orow = {};
+    const inn = pickIn(null);
+    if (T.inn > 0.005 && inn.length) { ex.in = null; bdGroupByCreditor(inn).forEach(g => { orow['in|' + g.key] = null; }); }
+    const byCat = {};
+    pickOut(null).forEach(e => { const c = bdRowCat(e.it, apByNo); (byCat[c] = byCat[c] || []).push(e); });
+    BD_CAT_ORDER.forEach(c => {
+      if (!byCat[c]) return;
+      ex.out = null; ec['cat' + c] = null;
+      bdGroupByCreditor(byCat[c]).forEach(g => { orow['c' + c + '|' + g.key] = null; });
+    });
+    if (tfGroupsAll.length) ex.tf = null;
+    return { ex, ec, orow };
+  };
+  const allTargets = allOpenTargets();
+  const hasAllKeys = (want, cur) => Object.keys(want).every(k => (k in cur) && cur[k] === null);
+  const allOpenNow = Object.keys(allTargets.ex).length > 0
+    && hasAllKeys(allTargets.ex, expand) && hasAllKeys(allTargets.ec, expandCat) && hasAllKeys(allTargets.orow, openRow);
+  const toggleAll = () => {
+    if (allOpenNow) { setExpand({}); setExpandCat({}); setOpenRow({}); return; }
+    setExpand(allTargets.ex); setExpandCat(allTargets.ec); setOpenRow(allTargets.orow);
+  };
+
   /* ── บันทึกเป็นรูป PNG (ตัดปุ่ม/ดรอปดาวน์ออก · กางตารางให้เต็มก่อนแคป) ── */
   const handleSaveImage = async () => {
     if (typeof window.html2canvas !== 'function') { alert('ตัวช่วยบันทึกรูปยังโหลดไม่เสร็จ — ลองใหม่อีกครั้ง'); return; }
@@ -2957,6 +3006,12 @@ function BDMainSummary({ views, today, periodStart, periodEnd, periodLabel, peri
           <div style={{ fontSize: fz(11.5), opacity: .78 }}>{fmtDateLong(today)}</div>
         </div>
         <div data-no-capture="1" style={{ flexBasis: '100%', display: 'flex', gap: 7, justifyContent: 'flex-end', marginTop: 2, flexWrap: 'wrap' }}>
+          {Object.keys(allTargets.ex).length > 0 && (
+            <button onClick={toggleAll} style={hdBtn(allOpenNow)}
+              title={allOpenNow ? 'ย่อทุกแถวกลับ' : 'กางทุกแถว ทุกหมวด ทุกเจ้าหนี้ — เห็นรายละเอียดทุกรายการในครั้งเดียว'}>
+              {allOpenNow ? '⊖ ย่อทั้งหมด' : '⊕ กางทั้งหมด'}
+            </button>
+          )}
           {canEdit && (
             <button onClick={() => setCatMode(v => !v)} style={hdBtn(catMode)}
               title="เปิดเมื่อจะย้ายรายการไปหมวดอื่น — ปกติซ่อนไว้ให้ตารางสะอาด">
