@@ -27,64 +27,83 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
   "accentHue": 150,
   "fontPair": "plex",
   "density": "regular",
-  "showAnimations": true,
-  "sidebarStyle": "filled"
+  "showAnimations": true
 }/*EDITMODE-END*/;
 
 // ─── Page catalog — แหล่งความจริงเดียวของ "หน้าทั้งหมด + กลุ่มในเมนู" ─────────
 // ใช้ร่วมกัน 3 ที่: (ก) เมนู sidebar (ข) ตัวช้อยส์ "เลือกหน้าที่เข้าถึงได้" รายคน
 // ในหน้า Users (ค) ลำดับ fallback ตอน redirect. เพิ่มหน้าใหม่ → เพิ่มที่นี่ที่เดียว
 // (แล้วต่อ route + case ใน App ตามปกติ) ไม่งั้นหน้าใหม่จะไม่โผล่ในตัวเลือกสิทธิ์.
+//   zone = ด้านงาน (SH_ZONES ใน shell_nav.jsx) → ใช้จัดเมนูข้าง/หน้ารวม · icon = คีย์ใน SH_IC
 const PAGE_GROUPS = [
-  { key: 'dash', label: 'แดชบอร์ด', items: [
-    ['home',             'หน้าหลัก',              'home'],
-    ['daily',            'รายงานรับเงินรายวัน',   'daily'],
-    ['warroom1',         'War Room · รายรับ',      'receivables'],
-    ['warroom2',         'War Room · รายปี',       'forecast'],
-    ['cashflow',         'Weekly Forecast',        'chart'],
-    ['budget',           'Budget Control Center',  'projects'],
-    ['investor',         'Investor Dashboard',     'chart'],
+  { key: 'home', zone: 'home', label: 'หน้าหลัก', items: [
+    ['home', 'หน้าหลัก', 'home'],
   ] },
-  // กลุ่ม "งบการเงิน" (2026-11-25 · แบบ Water POG) — 3 งบอยู่ด้วยกัน · บัญชีผู้นำเสนอเห็นแค่กลุ่มนี้
-  //   "งบกระแสเงินสด" = หน้า #cashflow_present เดิม (ชื่อเมนูเดิม "พรีเซนต์ Cash Flow")
-  { key: 'fin', label: 'งบการเงิน', items: [
-    ['cashflow_present', 'งบกระแสเงินสด',          'chart'],
-    ['pnl',              'งบกำไรขาดทุน (P&L)',    'forecast'],
-    ['balance_sheet',    'งบแสดงฐานะการเงิน',      'money'],
+  // ── ด้านรับ
+  { key: 'rcv', zone: 'receive', label: 'งานรับเงินประจำวัน', items: [
+    ['invoices',  'ลูกหนี้คงค้าง',        'file'],
+    ['daily',     'รายงานรับเงินรายวัน',  'calendar'],
+    ['receipts',  'ประวัติรับเงิน',        'clock'],
+    ['iv_report', 'รายงานติดตาม IV',      'list'],
   ] },
-  { key: 'reports', label: 'รายงาน / วิเคราะห์', items: [
-    ['recurring',         'ค่าใช้จ่ายประจำ',        'forecast'],
-    ['debt',              'ภาระหนี้ทั้งหมด',        'money'],
-    ['debt_ledger',       'Debt Ledger · ดอกเบี้ย', 'money'],
-    ['iv_report',         'รายงานติดตาม IV',        'invoice'],
-    ['receipts',          'ประวัติรับเงิน',          'receivables'],
-    ['bank_diary',        'Bank Daily',             'bank'],
-    ['funding_plan',      'แผนการเงินล่วงหน้า',     'money'],
-    ['bank_recon',        'กระทบยอดธนาคาร',         'bank'],
-    ['cf_coding',         'งบกระทบยอดกระแสเงินสด',  'chart'],
-    ['interest_calc',     'คำนวณดอกเบี้ย',          'money'],
-    ['sts_calc',          'STS Calculator',         'money'],
-    ['sts_workflow',      'STS Workflow',           'invoice'],
+  { key: 'proj', zone: 'receive', label: 'โครงการ & สัญญา', items: [
+    ['projects',   'โครงการ · Project Control', 'folder'],
+    ['guarantees', 'หลักค้ำประกันสัญญา',        'shield'],
   ] },
-  { key: 'manage', label: 'จัดการข้อมูล', items: [
-    ['projects',      'โครงการ',          'projects'],
-    ['guarantees',    'หลักค้ำประกันสัญญา', 'shield'],
-    ['invoices',      'ลูกหนี้คงค้าง',    'invoice'],
-    ['checks',        'เช็คจ่ายล่วงหน้า', 'money'],
-    ['data_forecast', 'ประมาณการรายจ่าย', 'forecast'],
-    ['data_pv',       'ใบสำคัญจ่าย',      'money'],
-    ['data_payable',  'เจ้าหนี้คงค้าง',   'arrow_up'],
-    ['daily_balance', 'บันทึกยอดธนาคาร',  'bank'],
+  { key: 'sts', zone: 'receive', label: 'STS & ค่าบริการ', items: [
+    ['sts_workflow', 'STS Workflow',   'recon'],
+    ['sts_calc',     'STS Calculator', 'calc'],
+  ] },
+  // ── ด้านจ่าย
+  { key: 'pay', zone: 'pay', label: 'วางแผนจ่าย', items: [
+    ['data_payable',  'เจ้าหนี้คงค้าง',     'list'],
+    ['data_pv',       'ใบสำคัญจ่าย (PV)',   'file'],
+    ['data_forecast', 'ประมาณการรายจ่าย',   'trend'],
+    ['checks',        'เช็คจ่ายล่วงหน้า',   'cheque'],
+    ['recurring',     'ค่าใช้จ่ายประจำ',    'sync'],
+  ] },
+  // ── ด้านธนาคาร
+  { key: 'bankday', zone: 'bank', label: 'ธนาคารรายวัน', items: [
+    ['daily_balance', 'บันทึกยอดธนาคาร', 'bank'],
+    ['bank_diary',    'Bank Daily',      'coins'],
     // ★ 'data_bank' (บัญชีธนาคาร) ไม่อยู่ในเมนูแล้ว — ย้ายไปเป็นแท็บในหน้า daily_balance
     //   (route/case ยังเหลือไว้ เผื่อผู้ใช้เก่าที่มีสิทธิ์เฉพาะ data_bank)
   ] },
-  // ระบบ — manager เท่านั้น (บังคับใน canViewPage — เลือกให้ role อื่นไม่ได้)
-  { key: 'system', label: 'ระบบ', managerOnly: true, items: [
-    ['audit_log', 'Audit Log',            'settings'],
-    ['backup',    'สำรอง / กู้คืนข้อมูล', 'settings'],
-    ['users',     'จัดการผู้ใช้',         'settings'],
+  { key: 'recon', zone: 'bank', label: 'กระทบยอด', items: [
+    ['bank_recon', 'กระทบยอดธนาคาร',         'recon'],
+    ['cf_coding',  'งบกระทบยอดกระแสเงินสด',  'pie'],
+  ] },
+  { key: 'loan', zone: 'bank', label: 'เงินกู้ & ดอกเบี้ย', items: [
+    ['debt',          'ภาระหนี้ทั้งหมด',        'coins'],
+    ['debt_ledger',   'Debt Ledger · ดอกเบี้ย', 'percent'],
+    ['interest_calc', 'คำนวณดอกเบี้ย',          'calc'],
+  ] },
+  // ── วิเคราะห์ & นำเสนอ
+  { key: 'plan', zone: 'head', label: 'วางแผน & วิเคราะห์', items: [
+    ['funding_plan', 'แผนการเงินล่วงหน้า',    'trend'],
+    ['cashflow',     'Weekly Forecast',       'calendar'],
+    ['budget',       'Budget Control Center', 'gauge'],
+  ] },
+  // กลุ่ม "งบการเงิน" (2026-11-25 · แบบ Water POG) — 3 งบอยู่ด้วยกัน
+  { key: 'fin', zone: 'head', label: 'งบการเงิน', items: [
+    ['cashflow_present', 'งบกระแสเงินสด',        'present'],
+    ['pnl',              'งบกำไรขาดทุน (P&L)',  'pie'],
+    ['balance_sheet',    'งบแสดงฐานะการเงิน',    'scale'],
+  ] },
+  { key: 'exec', zone: 'head', label: 'นำเสนอผู้บริหาร', items: [
+    ['warroom1', 'War Room · รายรับ',  'gauge'],
+    ['warroom2', 'War Room · รายปี',   'insight'],
+    ['investor', 'Investor Dashboard', 'present'],
+  ] },
+  // ── ตั้งค่า — manager เท่านั้น (บังคับใน canViewPage — เลือกให้ role อื่นไม่ได้)
+  { key: 'system', zone: 'system', label: 'ระบบ', managerOnly: true, items: [
+    ['users',     'จัดการผู้ใช้ & สิทธิ์', 'users'],
+    ['audit_log', 'Audit Log',            'history'],
+    ['backup',    'สำรอง / กู้คืนข้อมูล', 'database'],
   ] },
 ];
+// หน้าที่ไม่อยู่ในตัวเลือกสิทธิ์ — สิทธิ์ตามหน้าอื่น: alerts = เท่าหน้าหลัก · zone_* = เปิดได้ถ้าเปิดหน้าในด้านนั้นได้อย่างน้อย 1 หน้า
+const EXTRA_ROUTES = new Set(['alerts', 'zone_receive', 'zone_pay', 'zone_bank', 'zone_head', 'zone_system']);
 const PAGE_ORDER   = PAGE_GROUPS.reduce((a, g) => a.concat(g.items.map(it => it[0])), []);
 const PAGE_KEY_SET = new Set(PAGE_ORDER);
 const PAGE_LABEL   = {};
@@ -170,6 +189,11 @@ window.WTPAuth = {
   },
   hasCustomPages() { return !!_getCustomPages(); },
   canViewPage(route) {
+    if (route === 'alerts') return this.canViewPage('home');
+    if (EXTRA_ROUTES.has(route)) {
+      const zone = route.slice(5);
+      return PAGE_GROUPS.some(g => g.zone === zone && g.items.some(it => this.canViewPage(it[0])));
+    }
     const p = _getPerms(_getRole());
     // ★ พื้นบังคับ: หน้ากลุ่ม "ระบบ" ต้องเป็น manager เสมอ — รายการที่เลือกเองข้ามข้อนี้ไม่ได้
     if (MANAGER_ONLY_PAGES.has(route) && p.canManageUsers !== true) return false;
@@ -262,7 +286,7 @@ function App() {
   // hash → route key · คีย์ที่ไม่รู้จัก (เช่น bookmark ของหน้าที่ถอดออกแล้ว) → home
   const routeFromHash = () => {
     const h = window.location.hash.replace(/^#/, '');
-    return PAGE_KEY_SET.has(h) ? h : 'home';
+    return (PAGE_KEY_SET.has(h) || EXTRA_ROUTES.has(h)) ? h : 'home';
   };
   const [route, setRoute] = aState(routeFromHash);
   const [data, setData] = aState(() => WTPData.load());
@@ -585,7 +609,6 @@ function App() {
   // Mobile sidebar drawer state — true = open
   const [sbOpen, setSbOpen] = aState(false);
   const closeSb = () => setSbOpen(false);
-  const openSb  = () => setSbOpen(true);
 
   // Desktop sidebar collapse state — true = ย่อเหลือเฉพาะไอคอน (persist ใน localStorage)
   const [sbCollapsed, setSbCollapsed] = aState(() => {
@@ -651,7 +674,8 @@ function App() {
     const root = document.documentElement;
     // Theme palette
     const themes = {
-      green:   { 500: '#2e8b4a', 600: '#21703a', 700: '#1a592f', 800: '#154524', 400: '#47a566', 300: '#7cc48f', 200: '#aedcb8', 100: '#d5edda', 50: '#eef7f1' }, blue:    { 500: '#2a6fdb', 600: '#1f56b8', 700: '#1a4490', 800: '#16356f', 400: '#5b94f7', 300: '#8db8ff', 200: '#b9d4ff', 100: '#dceaff', 50: '#f0f6ff' },
+      green:   { 500: '#257f45', 600: '#1b6b38', 700: '#17552d', 800: '#124d29', 400: '#47a566', 300: '#7cc48f', 200: '#b0d6b6', 100: '#d9eede', 50: '#eff8f1' },
+      blue:    { 500: '#2a6fdb', 600: '#1f56b8', 700: '#1a4490', 800: '#16356f', 400: '#5b94f7', 300: '#8db8ff', 200: '#b9d4ff', 100: '#dceaff', 50: '#f0f6ff' },
       teal:    { 500: '#0d9488', 600: '#0f766e', 700: '#115e59', 800: '#134e4a', 400: '#2dd4bf', 300: '#5eead4', 200: '#99f6e4', 100: '#ccfbf1', 50: '#f0fdfa' },
       indigo:  { 500: '#4f46e5', 600: '#4338ca', 700: '#3730a3', 800: '#312e81', 400: '#818cf8', 300: '#a5b4fc', 200: '#c7d2fe', 100: '#e0e7ff', 50: '#eef2ff' },
       slate:   { 500: '#475569', 600: '#334155', 700: '#1e293b', 800: '#0f172a', 400: '#94a3b8', 300: '#cbd5e1', 200: '#e2e8f0', 100: '#f1f5f9', 50: '#f8fafc' },
@@ -684,6 +708,9 @@ function App() {
 
   const routes = {
     home:  { label: 'หน้าหลัก', title: 'หน้าหลัก · Financial Console', icon: 'home' },
+    alerts: { label: 'ศูนย์แจ้งเตือนการเงิน', title: 'Financial Alert Center', icon: 'home' },
+    zone_receive: { label: 'ด้านรับ' }, zone_pay: { label: 'ด้านจ่าย' }, zone_bank: { label: 'ด้านธนาคาร' },
+    zone_head: { label: 'วิเคราะห์ & นำเสนอ' }, zone_system: { label: 'ตั้งค่า' },
     daily: { label: 'รายงานรับเงินประจำวัน', title: 'Daily Revenue', icon: 'daily' },
     warroom1: { label: 'War Room — รายรับ (หน้า 1)', title: 'Revenue Collection', icon: 'receivables' },
     warroom2: { label: 'War Room — รายปี (หน้า 2)', title: 'Annual Cash Flow', icon: 'forecast' },
@@ -721,7 +748,10 @@ function App() {
 
   let page;
   switch (route) {
-    case 'home':           page = <HomePage data={data} />; break;
+    case 'home':           page = <HomePage data={data} go={go} currentUser={currentUser} />; break;
+    case 'alerts':         page = <AlertCenterPage data={data} />; break;
+    case 'zone_receive': case 'zone_pay': case 'zone_bank': case 'zone_head': case 'zone_system':
+                           page = <ZoneHubPage zoneKey={route.slice(5)} data={data} go={go} />; break;
     case 'warroom1':       page = <WarRoomPage1 data={data} setData={setData} toast={pushToast} />; break;
     case 'warroom2':       page = <WarRoomPage2 data={data} setData={setData} toast={pushToast} />; break;
     case 'cashflow':       page = <CashFlowDashboard data={data} setData={setData} toast={pushToast} />; break;
@@ -755,7 +785,7 @@ function App() {
     case 'balance_sheet':  page = <BalanceSheetPage data={data} setData={setData} toast={pushToast} />; break;
     case 'budget':         page = <BudgetControlPage toast={pushToast} />; break;
     case 'daily':          page = <DailyRevenueDashboard data={data} setData={setData} toast={pushToast} />; break;
-    default:               page = <HomePage data={data} />;
+    default:               page = <HomePage data={data} go={go} currentUser={currentUser} />;
   }
 
   // ★ โชว์ "กำลังโหลดข้อมูล…" แทนหน้าว่าง/ศูนย์ เฉพาะตอน fetch รอบแรก + cache ยังว่าง
@@ -769,11 +799,13 @@ function App() {
   const showInitialLoad = !firstLoadDone && coreEmpty;
 
   return (
+    <React.Fragment>
+    {/* แถบบนอยู่นอก .app เพื่อให้เต็มความกว้างและ sticky ได้ทั้งหน้า */}
+    <Topbar route={route} routes={routes} data={data} currentUser={currentUser} go={go} onMenuClick={() => setSbOpen(o => !o)} menuOpen={sbOpen} onLogout={handleLogout} />
     <div className={`app ${sbCollapsed ? 'sb-collapsed' : ''}`}>
-      <Sidebar route={route} go={go} routes={routes} data={data} sidebarStyle={tweaks.sidebarStyle} syncInfo={syncInfo} currentUser={currentUser} onLogout={handleLogout} isOpen={sbOpen} onClose={closeSb} collapsed={sbCollapsed} onToggleCollapse={toggleCollapse} />
+      <Sidebar route={route} go={go} data={data} syncInfo={syncInfo} currentUser={currentUser} isOpen={sbOpen} onClose={closeSb} collapsed={sbCollapsed} onToggleCollapse={toggleCollapse} />
       <div className={`sb-scrim ${sbOpen ? 'is-open' : ''}`} onClick={closeSb} aria-hidden="true" />
       <div className="main">
-        <Topbar route={route} routes={routes} data={data} onReset={resetDemo} onMenuClick={openSb} />
         <div data-screen-label={route}>
           {/* key={route} → boundary รีเซ็ตเมื่อเปลี่ยนหน้า (หน้าอื่นไม่พังตาม) */}
           {showInitialLoad
@@ -802,10 +834,6 @@ function App() {
 
         <TweakSection label="แสดงผล" />
         <TweakToggle label="แอนิเมชั่น" value={tweaks.showAnimations} onChange={(v)=>setTweak('showAnimations', v)} />
-        <TweakRadio  label="สไตล์ Sidebar" value={tweaks.sidebarStyle} options={[
-          { value: 'filled', label: 'เต็มสี' },
-          { value: 'minimal', label: 'มินิมอล' },
-        ]} onChange={(v)=>setTweak('sidebarStyle', v)} />
 
         <TweakSection label="ข้อมูลตัวอย่าง" />
         <TweakButton label="รีเซ็ต Mock Data" onClick={resetDemo} />
@@ -813,236 +841,12 @@ function App() {
 
       {toastNode}
     </div>
+    <ShBottomNav route={route} go={go} />
+    </React.Fragment>
   );
 }
 
-function Sidebar({ route, go, routes, data, sidebarStyle, syncInfo = {}, currentUser, onLogout, isOpen, onClose, collapsed = false, onToggleCollapse }) {
-  const [sec, setSec] = aState({ dash: true, fin: true, reports: true, manage: true, system: true });
-  const tog = k => setSec(p => ({ ...p, [k]: !p[k] }));
-
-  // Helper — format "X วินาที/นาทีที่แล้ว"
-  const fmtAgo = (ts) => {
-    if (!ts) return '';
-    const sec = Math.round((Date.now() - ts) / 1000);
-    if (sec < 10) return 'เมื่อกี้';
-    if (sec < 60) return sec + ' วิ ก่อน';
-    const min = Math.round(sec / 60);
-    if (min < 60) return min + ' นาทีก่อน';
-    const hr = Math.round(min / 60);
-    return hr + ' ชม. ก่อน';
-  };
-
-  const syncLabel = (() => {
-    if (!syncInfo || syncInfo.status === 'offline') return 'Offline — ใช้ข้อมูล Local';
-    if (syncInfo.status === 'syncing') return 'กำลัง sync…';
-    // ★ error + เคย sync สำเร็จมาก่อน → บอกว่าใช้ข้อมูลเดิมต่อ (ปลอดภัย)
-    if (syncInfo.status === 'error' && syncInfo.time) {
-      return `ใช้ข้อมูล ${fmtAgo(syncInfo.time)} · จะลองใหม่`;
-    }
-    // error + ไม่เคยสำเร็จเลย → connection มีปัญหาจริง
-    if (syncInfo.status === 'error') return 'เชื่อมต่อไม่ได้ ⚠';
-    if (syncInfo.time) return 'Sync ' + fmtAgo(syncInfo.time);
-    return 'เชื่อมต่อ Google Sheets';
-  })();
-  // สี: error+มี cache → amber (เตือนเบาๆ), error+ไม่มี cache → red, ok → green
-  const dotStatus = (syncInfo.status === 'error' && syncInfo.time) ? 'stale' : (syncInfo.status || 'offline');
-  const syncDot = { offline:'#94a3b8', syncing:'#f59e0b', error:'#ef4444', stale:'#f59e0b', ok:'#22c55e' }[dotStatus];
-
-  // Tooltip — รายละเอียดสำหรับ debug (รายชื่อชีตที่ fail)
-  const syncTooltip = (() => {
-    const parts = [];
-    if (syncInfo.time) parts.push('Sync ล่าสุด: ' + new Date(syncInfo.time).toLocaleTimeString('th-TH'));
-    if (syncInfo.lastError) parts.push('Error ล่าสุด: ' + syncInfo.lastError);
-    if (syncInfo.failedSheets && syncInfo.failedSheets.length > 0) {
-      parts.push('ชีตที่ fail: ' + syncInfo.failedSheets.slice(0, 3).join(', ')
-        + (syncInfo.failedSheets.length > 3 ? ` (+${syncInfo.failedSheets.length - 3})` : ''));
-    }
-    if (syncInfo.currentInterval) parts.push('Refresh ทุก: ' + (syncInfo.currentInterval / 1000) + ' วิ');
-    parts.push('คลิก ↻ เพื่อโหลดข้อมูลใหม่ทันที');
-    return parts.join('\n');
-  })();
-
-  // Manual refresh — เรียก WTPData.refreshFromServer ทันที (ไม่ต้องรอ interval)
-  const [refreshing, setRefreshing] = aState(false);
-  const handleManualRefresh = () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      if (window.WTPData && WTPData.refreshFromServer) {
-        const p = WTPData.refreshFromServer();
-        // unblock UI หลัง ~1.5 วินาที (ไม่ว่า sync จะเสร็จหรือไม่)
-        setTimeout(() => setRefreshing(false), 1500);
-        if (p && typeof p.then === 'function') p.finally(() => setRefreshing(false));
-      } else {
-        setRefreshing(false);
-      }
-    } catch (_) { setRefreshing(false); }
-  };
-  /* eslint-disable no-unused-vars */
-  const counts = {
-    daily: data.invoices.filter(iv => iv.receivedAt === data.daily.asOfDate).length || null,
-    cashflow: null,
-    receivables: null,
-    projects: data.projects.length,
-    invoices: data.invoices.length,
-    data_forecast: data.forecastEntries.length,
-    data_bank:     data.bankAccounts?.length || 0,
-    data_pv:       data.pvVouchers?.length || 0,
-    data_payable:  data.payables?.length || 0,
-    debt:          data.debtMaster?.filter(r => r.status === 'Active').length || null,
-    debt_ledger:   data.debtMaster?.filter(r => r.status === 'Active').length || null,
-    iv_report:     data.invoices?.filter(iv => iv.status !== 'paid').length || null,
-    receipts:      data.receipts?.length || null,
-    bank_diary:    null,
-    interest_calc: null,
-    checks:        data.checks?.filter(c => c.status === 'pending' || c.status === 'clearing').length || null,
-    daily_balance: (() => {
-      // Number of MAIN bank accounts that don't have today's snapshot yet.
-      // Only shows for users who opted into daily-balance reminders.
-      if (!currentUser || !currentUser.notifyDailyBalance) return null;
-      const today = new Date().toISOString().slice(0, 10);
-      const mains = (data.bankAccounts || []).filter(a => {
-        const t = (a.accountType || 'main').toLowerCase();
-        return t !== 'closed' && t !== 'dormant';
-      });
-      const snapped = new Set((data.cashflowSnapshots || [])
-        .filter(s => s.date === today)
-        .map(s => s.bankAc));
-      const missing = mains.filter(a => !snapped.has(a.Bank_AC)).length;
-      return missing > 0 ? missing : null;
-    })(),
-  };
-
-  const secHdrStyle = {
-    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-    cursor: 'pointer', userSelect: 'none', WebkitUserSelect: 'none',
-  };
-  const chevron = (open) => (
-    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"
-      style={{ transform: open ? 'rotate(0deg)' : 'rotate(-90deg)', transition: 'transform 180ms ease', flexShrink: 0, color: 'var(--ink-400)' }}>
-      <polyline points="6 9 12 15 18 9"/>
-    </svg>
-  );
-
-  // Filter nav items by role — viewer/owner see fewer
-  const navItems = (items) => items
-    .filter(([key]) => window.WTPAuth ? window.WTPAuth.canViewPage(key) : true)
-    .map(([key, label, icon]) => (
-      <button key={key} className={`sb-link ${route === key ? 'active' : ''}`} onClick={() => go(key)} title={collapsed ? label : undefined}>
-        <Icon name={icon} className="sb-icon" />
-        <span className="sb-link-label">{label}</span>
-        {counts[key] != null && <span className="sb-pill">{counts[key]}</span>}
-      </button>
-    ));
-
-  return (
-    <aside className={`sb ${isOpen ? 'is-open' : ''} ${collapsed ? 'is-collapsed' : ''}`}>
-      <div className="sb-brand" style={{ position: 'relative' }}>
-        <img src="bioaxel_logo.png" alt="BIOAXEL" className="sb-logo-img" />
-        <div className="sb-brand-sub" style={{ marginTop: 2 }}>Financial Console</div>
-
-        {/* Collapse toggle — desktop only (hidden on mobile drawer via CSS) */}
-        {onToggleCollapse && (
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            aria-label={collapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
-            title={collapsed ? 'ขยายเมนู' : 'ย่อเมนู'}
-            className="sb-collapse-btn">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
-              style={{ transform: collapsed ? 'rotate(180deg)' : 'none', transition: 'transform 200ms ease' }}>
-              <polyline points="15 18 9 12 15 6"/>
-            </svg>
-          </button>
-        )}
-        {/* Close button — only visible on mobile drawer */}
-        {onClose && (
-          <button
-            onClick={onClose}
-            aria-label="ปิดเมนู"
-            className="sb-close-btn"
-            style={{
-              position: 'absolute', top: -4, right: -4,
-              width: 32, height: 32, borderRadius: 8,
-              border: 0, background: 'transparent',
-              color: 'var(--ink-500)', cursor: 'pointer',
-              display: 'none', alignItems: 'center', justifyContent: 'center',
-            }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-              <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
-          </button>
-        )}
-      </div>
-
-      {/* ── Scrollable nav area — สร้างจาก PAGE_GROUPS (แหล่งความจริงเดียวกับตัวเลือกสิทธิ์ในหน้า Users) ── */}
-      <nav style={{ flex: 1, overflowY: 'auto', minHeight: 0, paddingBottom: 6 }}>
-        {PAGE_GROUPS.map(g => {
-          if (g.managerOnly && !(window.WTPAuth && window.WTPAuth.can('canManageUsers'))) return null;
-          const links = navItems(g.items);
-          if (!links.length) return null;   // ทุกหน้าในกลุ่มถูกซ่อน → ไม่ต้องโชว์หัวข้อกลุ่มลอยๆ
-          const open = sec[g.key] !== false;
-          return (
-            <div key={g.key}>
-              <div className="sb-section" style={secHdrStyle} onClick={() => tog(g.key)}>
-                <span>{g.label}</span>{chevron(open)}
-              </div>
-              {(open || collapsed) && links}
-            </div>
-          );
-        })}
-      </nav>
-
-      {/* ── Pinned user / logout ── */}
-      <div className="sb-user">
-        <div className="sb-avatar">{currentUser ? currentUser.displayName.slice(0,2) : 'FA'}</div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--ink-800)' }}>{currentUser ? currentUser.displayName : 'ฝ่ายการเงิน'}</div>
-          {currentUser && currentUser.presentedBy && (
-            <div style={{ fontSize: 10.5, color: 'var(--ink-500)' }} title="เข้าบัญชีผู้นำเสนอด้วยชื่อผู้ใช้ของคนนี้">🎤 เข้าโดย {currentUser.presentedBy}</div>
-          )}
-          <div style={{ fontSize: 10.5, color: 'var(--ink-400)', display:'flex', alignItems:'center', gap:4 }}>
-            <span style={{ width:5, height:5, borderRadius:'50%', background: syncDot, flexShrink:0 }} />
-            <span>{syncLabel}</span>
-            <button
-              type="button"
-              onClick={handleManualRefresh}
-              title={syncTooltip}
-              /* ★ ห้าม disable ตาม syncInfo.status: ถ้าสถานะค้างที่ 'syncing' (เน็ตค้าง/ไม่มีคนยิง event)
-                    ปุ่มจะกดไม่ได้ถาวร = ผู้ใช้หมดทางโหลดใหม่เอง. refreshing ปลดล็อกเองใน 1.5 วิ */
-              disabled={refreshing}
-              style={{
-                marginLeft: 2, padding: '1px 4px', borderRadius: 4,
-                border: '1px solid var(--ink-100)', background: 'transparent',
-                color: 'var(--ink-500)', cursor: refreshing ? 'wait' : 'pointer',
-                fontSize: 10, lineHeight: 1, display: 'inline-flex', alignItems: 'center',
-                transition: 'all .15s', opacity: refreshing ? 0.5 : 1,
-              }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'var(--ink-50)'; e.currentTarget.style.color = 'var(--brand-600)'; }}
-              onMouseLeave={e => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--ink-500)'; }}
-            >
-              <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"
-                   style={{ animation: (refreshing || syncInfo.status === 'syncing') ? 'spin 0.9s linear infinite' : 'none' }}>
-                <polyline points="23 4 23 10 17 10"/>
-                <polyline points="1 20 1 14 7 14"/>
-                <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-        <button onClick={onLogout} title="ออกจากระบบ" style={{ background:'none', border:'none', cursor:'pointer', color:'var(--ink-300)', padding:4, borderRadius:5, display:'flex', alignItems:'center', transition:'color 160ms' }}
-          onMouseEnter={e => e.currentTarget.style.color='var(--bad)'}
-          onMouseLeave={e => e.currentTarget.style.color='var(--ink-300)'}>
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
-            <polyline points="16 17 21 12 16 7"/>
-            <line x1="21" y1="12" x2="9" y2="12"/>
-          </svg>
-        </button>
-      </div>
-    </aside>
-  );
-}
+// Sidebar · Topbar · แถบล่างมือถือ → shell_nav.jsx  |  หน้าหลัก · หน้ารวมด้านงาน · หน้าตาหน้าเข้าสู่ระบบ → page_hubs.jsx
 
 // Present Mode — กดแล้วเข้าเต็มจอ + ซ่อน sidebar/แถบรก + spotlight + การ์ดมน
 // จัดการ class บน <body>, fullscreen API, จำสถานะใน localStorage (ใช้ได้ข้ามหน้า)
@@ -1092,50 +896,11 @@ function PresentModeToggle() {
   );
 }
 
-function Topbar({ route, routes, data, onReset, onMenuClick }) {
-  const r = routes[route] || routes.daily;
-  const today = new Date().toLocaleDateString('th-TH-u-ca-gregory', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' });
-  const isPresentation = ['daily', 'warroom1', 'warroom2', 'cashflow', 'cashflow_present', 'pnl', 'balance_sheet', 'projects', 'budget', 'investor'].includes(route);
-  const canPresent = route === 'funding_plan';   // หน้ารายงานที่มีโหมดนำเสนอด้วย (เมนูยังอยู่กลุ่มเดิม · คู่กับ WTP 2026-11-11)
-  return (
-    <div className="topbar">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-        {/* Hamburger — only visible on tablet/phone via CSS */}
-        <button className="menu-btn" onClick={onMenuClick} aria-label="เปิดเมนู">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-            <line x1="3" y1="6" x2="21" y2="6"/>
-            <line x1="3" y1="12" x2="21" y2="12"/>
-            <line x1="3" y1="18" x2="21" y2="18"/>
-          </svg>
-        </button>
-        <div className="crumbs">
-          <span>BIOAXEL</span><span className="sep">/</span>
-          <span>{isPresentation ? 'นำเสนอ' : 'จัดการข้อมูล'}</span>
-          <span className="sep">/</span>
-          <span className="now">{r.label}</span>
-        </div>
-      </div>
-      <div className="tb-actions">
-        {(isPresentation || canPresent) && <PresentModeToggle />}
-        <div className="tb-search">
-          <Icon name="search" size={14} />
-          <input placeholder="ค้นหาโครงการ / IV…" />
-        </div>
-        <div className="tb-date">
-          <Icon name="daily" size={13} />
-          <span>{today}</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function LoginPage({ onLogin }) {
   const [username, setUsername] = aState('');
   const [password, setPassword] = aState('');
   const [error, setError]       = aState('');
   const [loading, setLoading]   = aState(false);
-  const [showPw, setShowPw]     = aState(false);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -1194,100 +959,7 @@ function LoginPage({ onLogin }) {
     } catch (_) { fallback(); }
   };
 
-  const inputStyle = {
-    width: '100%', padding: '11px 14px', boxSizing: 'border-box',
-    border: '1.5px solid #e2e8f0', borderRadius: 10,
-    fontSize: 14, color: '#1a2236', outline: 'none',
-    fontFamily: 'inherit', transition: 'border-color 0.15s',
-  };
-
-  return (
-    <div style={{
-      position: 'fixed', inset: 0,
-      background: 'linear-gradient(145deg, #dce8ff 0%, #f4f7fb 55%, #eaf2ff 100%)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      fontFamily: '"IBM Plex Sans Thai", "IBM Plex Sans", system-ui, sans-serif',
-    }}>
-      <div style={{
-        background: '#fff', borderRadius: 20, padding: '48px 40px',
-        width: '100%', maxWidth: 400,
-        boxShadow: '0 24px 64px rgba(42,111,219,0.13), 0 4px 16px rgba(0,0,0,0.06)',
-        border: '1px solid rgba(42,111,219,0.09)',
-      }}>
-        <div style={{ textAlign: 'center', marginBottom: 36 }}>
-          <img src="bioaxel_logo.png" alt="BIOAXEL"
-            style={{ height: 88, width: 'auto', maxWidth: '70%', objectFit: 'contain', margin: '0 auto 10px', display: 'block' }} />
-          <div style={{ fontSize: 13, color: '#7b8ca6', marginTop: 3 }}>Financial Console</div>
-        </div>
-
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 7 }}>ชื่อผู้ใช้</label>
-            <input
-              type="text" value={username} required autoFocus
-              onChange={e => setUsername(e.target.value)}
-              placeholder="กรอกชื่อผู้ใช้"
-              style={inputStyle}
-              onFocus={e => e.target.style.borderColor = '#2e8b4a'}
-              onBlur={e  => e.target.style.borderColor = '#e2e8f0'}
-            />
-          </div>
-          <div style={{ marginBottom: 24 }}>
-            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 7 }}>รหัสผ่าน</label>
-            <div style={{ position: 'relative' }}>
-              <input
-                type={showPw ? 'text' : 'password'} value={password} required
-                onChange={e => setPassword(e.target.value)}
-                placeholder="กรอกรหัสผ่าน"
-                style={{ ...inputStyle, paddingRight: 42 }}
-                onFocus={e => e.target.style.borderColor = '#2e8b4a'}
-                onBlur={e  => e.target.style.borderColor = '#e2e8f0'}
-              />
-              <button type="button" onClick={() => setShowPw(v => !v)}
-                style={{
-                  position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)',
-                  background: 'none', border: 'none', cursor: 'pointer',
-                  color: '#94a3b8', padding: 4, display: 'flex', alignItems: 'center',
-                }}>
-                {showPw ? (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-                    <circle cx="12" cy="12" r="3"/>
-                  </svg>
-                ) : (
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
-                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
-                    <line x1="1" y1="1" x2="23" y2="23"/>
-                  </svg>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {error && (
-            <div style={{
-              background: '#fef2f2', border: '1px solid #fecaca',
-              borderRadius: 9, padding: '10px 14px',
-              fontSize: 13, color: '#dc2626', marginBottom: 18,
-            }}>{error}</div>
-          )}
-
-          <button type="submit" disabled={loading} style={{
-            width: '100%', padding: '13px',
-            background: loading ? '#9ed3ad' : 'linear-gradient(135deg, #2e8b4a, #1a592f)',
-            color: '#fff', border: 'none', borderRadius: 11,
-            fontSize: 15, fontWeight: 600,
-            cursor: loading ? 'not-allowed' : 'pointer',
-            boxShadow: loading ? 'none' : '0 4px 16px rgba(42,111,219,0.35)',
-            fontFamily: 'inherit', transition: 'opacity 0.15s',
-          }}>
-            {loading ? 'กำลังตรวจสอบ…' : 'เข้าสู่ระบบ'}
-          </button>
-        </form>
-      </div>
-    </div>
-  );
+  return <ShLoginView username={username} setUsername={setUsername} password={password} setPassword={setPassword} error={error} loading={loading} onSubmit={handleSubmit} />;
 }
 
 Object.assign(window, { App });

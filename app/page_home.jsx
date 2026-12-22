@@ -355,19 +355,10 @@ function hpBuildAlerts(data, asOf, weekProj) {
   return out;
 }
 
-function HomePage({ data }) {
-  const [cat, setCat] = hmState('all');
-  const [weekDrill, setWeekDrill] = hmState(null); // สัปดาห์ที่กดดูรายละเอียด
-  const asOf = new Date().toISOString().slice(0, 10); // live reference (meta.asOf is stale)
-
-  const session = (() => {
-    try { return JSON.parse(localStorage.getItem('bio-session') || 'null'); } catch { return null; }
-  })();
-  const roleTh = { viewer: 'ผู้บริหาร', owner: 'เจ้าของ', staff: 'ฝ่ายการเงิน', manager: 'หัวหน้าการเงิน' };
-  const dept = session ? (roleTh[session.role] || 'ฝ่ายการเงิน') : 'ฝ่ายการเงิน';
-
+// เงินสดคาดการณ์รายสัปดาห์ (ใช้ร่วมกัน: ศูนย์แจ้งเตือน · กระดิ่งบนแถบบน · หน้ารวมวิเคราะห์)
+function hpWeekProj(data, asOf) {
   // latest snapshot balance per account
-  const snapByAc = hmMemo(() => {
+  const snapByAc = (() => {
     const latest = {};
     (data.cashflowSnapshots || []).forEach(s => {
       const ac = s.bankAc || s.Bank_AC;
@@ -377,12 +368,11 @@ function HomePage({ data }) {
     const out = {};
     Object.keys(latest).forEach(ac => { out[ac] = hpNum(latest[ac].balance); });
     return out;
-  }, [data.cashflowSnapshots]);
+  })();
 
   // ── weekly cash projection (current cash + forecast net per week, 5 weeks) ──
   //   cash0 = Σ ยอดคงเหลือธนาคารปัจจุบัน · net/สัปดาห์ = Σ forecastEntries (PLANNED) ตาม PAYMENT_DATE
   //   weeks[] เก็บรายละเอียดราย entry ไว้ให้ drill (กดดูที่มาตัวเลขได้)
-  const weekProj = hmMemo(() => {
     const cash0 = (data.bankAccounts || []).reduce((s, a) => s + hpBankBalance(a, snapByAc), 0);
     const fes = (data.forecastEntries || []).map(hpNormFe).filter(e => e.date && hpFePlanned(e));
     const asOfD = parseDateFlexible(asOf);
@@ -406,7 +396,22 @@ function HomePage({ data }) {
       cash0, closing, weeks, snapByAc,
       minClosing: closing.length ? Math.min(...closing) : 0,
     };
-  }, [data.bankAccounts, data.forecastEntries, snapByAc, asOf]);
+}
+
+// ศูนย์แจ้งเตือนการเงิน (#alerts) — หน้าหลักเดิม · หน้าหลักใหม่อยู่ใน page_hubs.jsx
+function AlertCenterPage({ data }) {
+  const [cat, setCat] = hmState('all');
+  const [weekDrill, setWeekDrill] = hmState(null); // สัปดาห์ที่กดดูรายละเอียด
+  const asOf = new Date().toISOString().slice(0, 10); // live reference (meta.asOf is stale)
+
+  const session = (() => {
+    try { return JSON.parse(localStorage.getItem('bio-session') || 'null'); } catch { return null; }
+  })();
+  const roleTh = { viewer: 'ผู้บริหาร', owner: 'เจ้าของ', staff: 'ฝ่ายการเงิน', manager: 'หัวหน้าการเงิน' };
+  const dept = session ? (roleTh[session.role] || 'ฝ่ายการเงิน') : 'ฝ่ายการเงิน';
+
+  const weekProj = hmMemo(() => hpWeekProj(data, asOf), [data.bankAccounts, data.forecastEntries, data.cashflowSnapshots, asOf]);
+  const snapByAc = weekProj.snapByAc;
 
   const alerts = hmMemo(() => hpBuildAlerts(data, asOf, weekProj), [data, asOf, weekProj]);
 
