@@ -79,7 +79,8 @@
   // ตาราง analytics ที่อ่าน/เขียนแบบ on-demand (ไม่ preload, ไม่อยู่ใน realtime/diff loop) —
   // หน้า P&L/Budget เรียกผ่าน fetchSheetRows (อ่าน) + WTPData.writeTable (นำเข้า)
   //   execNotes = โน้ตผู้นำเสนอ (✦ บทวิเคราะห์ · exec_notes.js · 2026-11-25) — ต้องรัน supabase/exec-notes.sql ก่อน
-  var SHEET_TABLES = ['pnlBase', 'budgetHo', 'cashflowPresent', 'cfCoding', 'execNotes'];
+  //   announcements / accountRequests = ประกาศ (PDF) + คำขอจากหน้าเข้าสู่ระบบ (2026-12-22) — ต้องรัน supabase/shell-extras.sql ก่อน
+  var SHEET_TABLES = ['pnlBase', 'budgetHo', 'cashflowPresent', 'cfCoding', 'execNotes', 'announcements', 'accountRequests'];
   var SHEET_TABLE_SET = {}; SHEET_TABLES.forEach(function (t) { SHEET_TABLE_SET[t] = true; });
 
   // entity ที่ data.js ตัดออกจาก localStorage (กัน quota) → load() ไม่มี → ต้องใช้ React state / cachedData
@@ -653,6 +654,51 @@
           return { id: String(row.id), state: row.data || null, seq: row.updated_at || 0, ageMs: at ? Math.max(0, Date.now() - at) : Infinity };
         });
       });
+  };
+
+  /* ── ประกาศ (PDF) + คำขอบัญชี (page_news.jsx / page_shell_admin.jsx · 2026-12-22) ─────────
+   *   ต่างจาก fetchSheetRows: error ถูกโยนออกมา (kind 'no-table' = ยังไม่ได้รัน supabase/shell-extras.sql)
+   *   เพื่อให้หน้าบอกผู้ใช้ได้ว่าเกิดอะไร แทนที่จะโชว์ว่า "ไม่มีข้อมูล" */
+  function _xErr(e) {
+    var code = String((e && (e.code || e.statusCode)) || ''), msg = String((e && e.message) || e || '');
+    var x = new Error(msg);
+    x.kind = (code === 'PGRST205' || code === 'PGRST202' || code === '42P01' || /bucket not found/i.test(msg)) ? 'no-table'
+      : (code === '42501' || code === '403' || /row-level security|permission denied/i.test(msg)) ? 'denied'
+      : /too_many_requests/.test(msg) ? 'busy' : /invalid_request/.test(msg) ? 'invalid' : 'other';
+    return x;
+  }
+  var _xOk = function (r) { if (r && r.error) throw _xErr(r.error); return r && r.data; };
+  WTPData.tableRows = function (entity) {
+    if (!_hasValidSession()) return Promise.reject(new Error('ต้องเข้าสู่ระบบก่อน'));
+    return sb.from(entity).select('id,data').limit(1000).then(_xOk)
+      .then(function (l) { return (l || []).map(function (r) { return Object.assign({}, r.data, { id: String(r.id) }); }); });
+  };
+  // เขียน/ลบทีละแถว + อ่านกลับ — RLS ที่กันแก้/ลบจะไม่ error แต่ได้ 0 แถว ต้องนับเอง
+  WTPData.tableSave = function (entity, row) {
+    return sb.from(entity).upsert({ id: String(row.id), data: row }).select('id').then(_xOk).then(function (l) {
+      if (!l || !l.length) throw _xErr({ code: '42501', message: 'permission denied' });
+      WTPData.logEvent('save', { entity: entity, summary: entity + ': บันทึก ' + (row.no || row.username || row.id) });
+      return row;
+    });
+  };
+  WTPData.tableDelete = function (entity, id) {
+    return sb.from(entity).delete().eq('id', String(id)).select('id').then(_xOk).then(function (l) {
+      if (!l || !l.length) throw _xErr({ code: '42501', message: 'permission denied' });
+      WTPData.logEvent('delete', { entity: entity, summary: entity + ': ลบ ' + id });
+      return true;
+    });
+  };
+  WTPData.fileUpload = function (bucket, path, file) {
+    return sb.storage.from(bucket).upload(path, file, { contentType: file.type || 'application/pdf', upsert: false }).then(_xOk);
+  };
+  WTPData.fileDownload = function (bucket, path) { return sb.storage.from(bucket).download(path).then(_xOk); };
+  WTPData.fileRemove = function (bucket, path) { return sb.storage.from(bucket).remove([path]).then(function () {}, function () {}); };
+  // ยังไม่ล็อกอินก็เรียกได้ — ฝั่งเซิร์ฟเวอร์ตรวจ/จำกัดจำนวนเอง
+  WTPData.requestAccount = function (p) { return sb.rpc('request_account', { p: p }).then(_xOk); };
+  // แก้ไขล่าสุดของแต่ละตาราง (ศูนย์นำเข้า) — ไม่ดึงคอลัมน์รายละเอียด
+  WTPData.auditRecent = function (limit) {
+    return sb.from('audit_log').select('ts,username,display_name,entity,summary').not('entity', 'is', null)
+      .order('ts', { ascending: false }).limit(limit || 400).then(_xOk);
   };
 
   /* ── subscribe (React) ─────────────────────────────────────────────── */

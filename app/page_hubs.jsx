@@ -173,6 +173,26 @@ function ShWeekChart({ weeks, go }) {
   );
 }
 
+function ShMenuCards({ g, zone, go }) {
+  return (
+    <section className="sh-sec">
+      <div className="sh-sech"><h2 className="sh-h">{g.label}</h2><span>{g.items.length} เมนู</span></div>
+      <div className="sh-cards">
+        {g.items.map(([k, name, icon]) => {
+          const [desc, subs, io] = SH_PAGE_INFO[k] || ['', [], ''];
+          return (
+            <button key={k} type="button" className="sh-card" onClick={() => go(k)}>
+              <span className="sh-chd"><span className="sh-cic" style={{ background: zone.tint, color: zone.fg }}><ShIcon d={icon} size={21} sw={1.9} /></span><b>{name}</b><ShIcon d="right" size={18} sw={2.2} style={{ color: '#95A59B' }} /></span>
+              <span className="sh-cd">{desc}</span>
+              {subs.length > 0 && <span className="sh-subs">{subs.map(s => <span key={s}>{s}</span>)}</span>}
+              {io && <span className="sh-io"><ShIcon d="upload" size={14} style={{ marginTop: 2 }} /><span>{io}</span></span>}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 function ZoneHubPage({ zoneKey, data, go }) {
   const zone = shZone(zoneKey);
   const groups = shZoneGroups(zoneKey);
@@ -206,24 +226,7 @@ function ZoneHubPage({ zoneKey, data, go }) {
       {weeks.length > 0 && <ShWeekChart weeks={weeks} go={go} />}
       <div className="sh-cols">
         <div className="sh-colmain">
-          {groups.map(g => (
-            <section key={g.key} className="sh-sec">
-              <div className="sh-sech"><h2 className="sh-h">{g.label}</h2><span>{g.items.length} เมนู</span></div>
-              <div className="sh-cards">
-                {g.items.map(([k, name, icon]) => {
-                  const [desc, subs, io] = SH_PAGE_INFO[k] || ['', [], ''];
-                  return (
-                    <button key={k} type="button" className="sh-card" onClick={() => go(k)}>
-                      <span className="sh-chd"><span className="sh-cic" style={{ background: zone.tint, color: zone.fg }}><ShIcon d={icon} size={21} sw={1.9} /></span><b>{name}</b><ShIcon d="right" size={18} sw={2.2} style={{ color: '#95A59B' }} /></span>
-                      <span className="sh-cd">{desc}</span>
-                      {subs.length > 0 && <span className="sh-subs">{subs.map(s => <span key={s}>{s}</span>)}</span>}
-                      {io && <span className="sh-io"><ShIcon d="upload" size={14} style={{ marginTop: 2 }} /><span>{io}</span></span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-          ))}
+          {groups.map(g => <ShMenuCards key={g.key} g={g} zone={zone} go={go} />)}
         </div>
         {(SH_WAIT[zoneKey] || decks.length > 0) && (
           <aside className="sh-aside" style={{ flexBasis: 300 }}>
@@ -331,7 +334,7 @@ function HomePage({ data, go, currentUser }) {
   const h = new Date().getHours();
   const name = (currentUser && (currentUser.displayName || currentUser.username)) || '';
   const zones = shVisibleZones().filter(z => z.key !== 'home');
-  const tools = [{ route: 'alerts', name: 'ศูนย์แจ้งเตือนการเงิน', desc: 'รายการที่ต้องดู เงินสดคาดการณ์ และบัญชีธนาคาร', icon: 'bell', tint: '#FFF8EC', fg: '#8A5A00' }].concat(zones.filter(z => z.key === 'system'));
+  const tools = [{ route: 'alerts', name: 'ศูนย์แจ้งเตือนการเงิน', desc: 'รายการที่ต้องดู เงินสดคาดการณ์ และบัญชีธนาคาร', icon: 'bell', tint: '#FFF8EC', fg: '#8A5A00' }].concat(zones.filter(z => SH_TOOLS.has(z.key)));
   const pulse = [
     alerts.length && [alerts.length, 'การแจ้งเตือน', () => go('alerts')],
     late + today > 0 && [late + today, 'งานถึงกำหนด', null],
@@ -373,7 +376,7 @@ function HomePage({ data, go, currentUser }) {
           <section className="sh-sec" aria-label="ด้านงาน">
             <div className="sh-sech"><h2 className="sh-h">ด้านงาน</h2><span>เข้าหน้ารวม หรือกดเมนูที่ใช้บ่อยได้เลย</span></div>
             <div className="sh-zcards">
-              {zones.filter(z => z.key !== 'system').map(z => {
+              {zones.filter(z => !SH_TOOLS.has(z.key)).map(z => {
                 const pages = all.filter(p => p.zone.key === z.key);
                 const top = (SH_HOME_TOP[z.key] || []).map(k => pages.find(p => p.k === k)).filter(Boolean);
                 pages.forEach(p => { if (top.length < 3 && !top.includes(p)) top.push(p); });
@@ -424,9 +427,49 @@ const SH_FEATS = [
   ['ยอดธนาคารและกระทบยอดรายวัน', 'บันทึกยอด · Bank Daily · กระทบยอด Express', 'bank'],
   ['แผนการเงินล่วงหน้า', 'รับ − จ่าย รายเดือน · เงินกู้ · ดอกเบี้ย', 'insight'],
 ];
+// ขอสิทธิ์ใช้งาน / ลืมรหัสผ่าน — ส่งเข้าคิวของหัวหน้า (#user_approve) ผ่าน RPC request_account
+//   ★ ตอบเหมือนกันทุกครั้ง ไม่บอกว่ามีชื่อผู้ใช้นั้นหรือไม่ · ไม่ขอรหัสผ่านในฟอร์มนี้
+const SH_DEPTS = ['การเงิน', 'บัญชี', 'บริหารโครงการ', 'จัดซื้อ', 'บุคคล', 'ไอที', 'ผู้บริหาร', 'อื่นๆ'];
+function ShRequestForm({ kind, username, onBack }) {
+  const [f, setF] = shState({ name: '', username: username || '', dept: '', pos: '', contact: '', why: '' });
+  const [st, setSt] = shState('');        // '' | busy | sent
+  const [err, setErr] = shState('');
+  const signup = kind === 'signup';
+  const send = (e) => {
+    e.preventDefault();
+    const u = f.username.trim().toLowerCase();
+    if (!/^[a-z0-9][a-z0-9._-]{2,29}$/.test(u)) return setErr('ชื่อผู้ใช้ใช้ a-z 0-9 . _ - ยาว 3–30 ตัว');
+    if (!(window.WTPData && WTPData.requestAccount)) return setErr('ส่งคำขอจากที่นี่ไม่ได้ ติดต่อฝ่ายการเงินโดยตรง');
+    setSt('busy'); setErr('');
+    WTPData.requestAccount({ ...f, username: u, kind }).then(() => setSt('sent'), x => {
+      setSt('');
+      setErr(x.kind === 'busy' ? 'มีคำขอเข้ามามากในตอนนี้ ลองใหม่ภายหลัง' : x.kind === 'no-table' ? 'ยังไม่เปิดรับคำขอทางนี้ ติดต่อฝ่ายการเงินโดยตรง' : 'ส่งคำขอไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่');
+    });
+  };
+  const back = <button type="button" className="sh-lnk" style={{ alignSelf: 'center' }} onClick={onBack}>กลับไปหน้าเข้าสู่ระบบ</button>;
+  const T = (k, l, ic, req, max) => <label className="sh-fl"><ShIcon d={ic} size={17} /><input type="text" value={f[k]} required={req} maxLength={max} placeholder=" " autoCapitalize="off" onChange={e => setF({ ...f, [k]: e.target.value })} /><span>{l}</span></label>;
+  if (st === 'sent') return (
+    <div className="sh-lgcard" role="status"><img src="bioaxel_logo.png" alt="BIOAXEL" width="126" height="84" /><h1>ส่งคำขอแล้ว</h1>
+      <p style={{ margin: 0, fontSize: 14, lineHeight: 1.7 }}>{signup ? 'หัวหน้าการเงินจะตรวจคำขอ แล้วแจ้งชื่อผู้ใช้กับรหัสผ่านทางช่องทางที่ให้ไว้' : 'หัวหน้าการเงินจะติดต่อกลับเพื่อยืนยันตัวตน แล้วตั้งรหัสผ่านใหม่ให้'}</p>{back}</div>);
+  return (
+    <form className="sh-lgcard" onSubmit={send}>
+      <img src="bioaxel_logo.png" alt="BIOAXEL" width="126" height="84" />
+      <div><h1>{signup ? 'ขอสิทธิ์ใช้งาน' : 'ลืมรหัสผ่าน'}</h1><span style={{ fontSize: 13.5, color: '#48524C' }}>{signup ? 'หัวหน้าการเงินจะตรวจและเปิดบัญชีให้' : 'ส่งคำขอให้หัวหน้าการเงินตั้งรหัสใหม่ให้'}</span></div>
+      {signup && T('name', 'ชื่อ–นามสกุล', 'user', true, 120)}
+      {T('username', signup ? 'ชื่อผู้ใช้ที่ต้องการ (ภาษาอังกฤษ)' : 'ชื่อผู้ใช้', 'user', true, 30)}
+      {signup && <select className="input" aria-label="ฝ่าย" required value={f.dept} onChange={e => setF({ ...f, dept: e.target.value })} style={{ height: 48 }}><option value="">เลือกฝ่าย</option>{SH_DEPTS.map(d => <option key={d}>{d}</option>)}</select>}
+      {signup && T('pos', 'ตำแหน่ง', 'file', false, 80)}
+      {T('contact', 'เบอร์โทรหรือ LINE สำหรับติดต่อกลับ', 'bell', true, 120)}
+      {signup && T('why', 'ต้องการใช้ทำอะไร', 'edit', false, 300)}
+      {err && <div role="alert" className="sh-err"><ShIcon d="warn" size={17} style={{ marginTop: 2 }} /><span>{err}</span></div>}
+      <button type="submit" className="sh-lgbtn" disabled={st === 'busy'}>{st === 'busy' ? 'กำลังส่ง…' : 'ส่งคำขอ'}</button>{back}
+    </form>
+  );
+}
 function ShLoginView({ username, setUsername, password, setPassword, error, loading, onSubmit }) {
   const [showPw, setShowPw] = shState(false);
   const [caps, setCaps] = shState(false);
+  const [mode, setMode] = shState('');     // '' = เข้าสู่ระบบ · signup · forgot
   const capsOf = (e) => { try { setCaps(!!e.getModifierState('CapsLock')); } catch (_) {} };
   // จำเฉพาะ "ชื่อผู้ใช้" ในเครื่องนี้ (ไม่เก็บรหัสผ่าน)
   const [remember, setRemember] = shState(() => { try { return localStorage.getItem('bio-login-remember') !== '0'; } catch (_) { return true; } });
@@ -454,7 +497,7 @@ function ShLoginView({ username, setUsername, password, setPassword, error, load
       </aside>
       <main className="sh-lgm">
         <svg aria-hidden="true" viewBox="0 0 600 800" preserveAspectRatio="none" className="sh-lgwave"><defs><linearGradient id="shWaveG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#F3F9F4" /><stop offset="1" stopColor="#DAEEDF" /></linearGradient></defs><path d="M150 0 C 40 120, -6 300, 28 470 C 50 590, 96 710, 176 800 L 600 800 L 600 0 Z" fill="url(#shWaveG)" /></svg>
-        <form className="sh-lgcard" onSubmit={submit}>
+        {mode ? <ShRequestForm kind={mode} username={mode === 'forgot' ? username : ''} onBack={() => setMode('')} /> : <form className="sh-lgcard" onSubmit={submit}>
           <img src="bioaxel_logo.png" alt="BIOAXEL" width="126" height="84" />
           <h1>เข้าสู่ระบบ</h1>
           <label className={'sh-fl' + (error && !net ? ' is-bad' : '')}><ShIcon d="user" size={17} />
@@ -467,11 +510,11 @@ function ShLoginView({ username, setUsername, password, setPassword, error, load
           <button type="button" role="checkbox" aria-checked={remember} className="sh-rem" onClick={() => setRemember(!remember)}><span className={'sh-ck' + (remember ? ' is-on' : '')}>{remember && <ShIcon d="check" size={11} sw={3.4} />}</span>จำชื่อผู้ใช้ในเครื่องนี้</button>
           {error && <div role="alert" className={'sh-err' + (net ? ' is-net' : '')}><ShIcon d="warn" size={17} style={{ marginTop: 2 }} /><span>{error}</span></div>}
           <button type="submit" className="sh-lgbtn" disabled={loading} aria-busy={loading}>{loading ? 'กำลังตรวจสอบ…' : 'เข้าสู่ระบบ'}{!loading && <ShIcon d="arrow" size={17} sw={2.2} />}</button>
-          <div className="sh-lgnote">ยังไม่มีบัญชีหรือลืมรหัสผ่าน ติดต่อฝ่ายการเงิน</div>
-        </form>
+          <div className="sh-lgnote"><button type="button" className="sh-lnk" onClick={() => setMode('forgot')}>ลืมรหัสผ่าน</button> · ยังไม่มีบัญชี <button type="button" className="sh-lnk" onClick={() => setMode('signup')}>ขอสิทธิ์ใช้งาน</button></div>
+        </form>}
       </main>
     </div>
   );
 }
 
-Object.assign(window, { HomePage, ZoneHubPage, ShLoginView });
+Object.assign(window, { HomePage, ZoneHubPage, ShMenuCards, ShLoginView });

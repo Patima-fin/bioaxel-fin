@@ -53,6 +53,10 @@ const SH_IC = {
   eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   eyeoff: 'M4 4l16 16M9.9 5.2A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.3 7.2A16.5 16.5 0 0 0 2 12s3.6 7 10 7a10 10 0 0 0 4.2-.9M10 10a3 3 0 0 0 4 4',
   arrow: 'M5 12h14M13 6l6 6-6 6',
+  mega: 'M4 10v4h3l8 5V5L7 10zM18.5 9a4 4 0 0 1 0 6M8 14l1.5 6',
+  cloud: 'M7 18.5A4.5 4.5 0 0 1 6.3 9.6a6 6 0 0 1 11.5-1.3A4.5 4.5 0 0 1 17.5 18.5M12 20v-8M9 15l3-3 3 3',
+  ucheck: 'M15 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 3 18.5V20M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM16 11l2 2 4-4',
+  moon: 'M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z',
   warn: 'M12 4 2.5 20h19zM12 10v4M12 17.5h.01',
 };
 function ShIcon({ d, size = 16, sw = 2, fill = 'none', style }) {
@@ -76,9 +80,14 @@ const SH_ZONES = [
     desc: 'ยอดธนาคารรายวัน กระทบยอด เงินกู้ และดอกเบี้ย' },
   { key: 'head',    route: 'zone_head',    name: 'วิเคราะห์ & นำเสนอ', icon: 'insight', tint: '#EFEDFD', fg: '#5443C8', sol: '#4C3BB8', bg: ['#F1EFFE', '#E7E3FC'],
     desc: 'แผนการเงิน งบการเงิน และหน้านำเสนอผู้บริหาร' },
+  { key: 'news',    route: 'zone_news',    name: 'ประกาศ & ปฏิทิน',    icon: 'mega',    tint: '#FFF8EC', fg: '#8A5A00', sol: '#8A5A00', bg: ['#FFF9EE', '#FCF0DA'],
+    desc: 'ประกาศของฝ่าย ปฏิทินรอบจ่าย และวันหยุดบริษัท' },
+  { key: 'import',  route: 'import',       name: 'ศูนย์นำเข้า',        icon: 'cloud',   tint: '#EFF8F1', fg: '#1B6B38', sol: '#1B6B38', bg: ['#ECF6EE', '#E1F0E4'],
+    desc: 'ไฟล์ไหนลงที่หน้าไหน ดูและเปิดจากที่เดียว' },
   { key: 'system',  route: 'zone_system',  name: 'ตั้งค่า',             icon: 'system',  tint: '#EEF2EF', fg: '#48554D', sol: '#414D46', bg: ['#EFF3F0', '#E4EAE6'],
-    desc: 'ผู้ใช้และสิทธิ์ ประวัติการแก้ไข สำรองข้อมูล' },
+    desc: 'ผู้ใช้และสิทธิ์ การจัดเมนู ประวัติการแก้ไข สำรองข้อมูล' },
 ];
+const SH_TOOLS = new Set(['news', 'import', 'system']);   // เครื่องมือ = ไม่อยู่ในรายการด้านงานหลัก/แถบล่างมือถือ
 const shZone = (key) => SH_ZONES.find(z => z.key === key) || SH_ZONES[0];
 
 /* คำอธิบายหน้า: [คำอธิบาย, หัวข้อย่อย, นำเข้า/ส่งออก] — ใช้ในหน้ารวมด้านงาน + ช่องค้นหาเมนู */
@@ -113,13 +122,19 @@ const SH_PAGE_INFO = {
   warroom2:      ['ประมาณการกระแสเงินสดรายปีจากโครงการที่มีอยู่', ['ประมาณการรายปี'], 'พิมพ์'],
   investor:      ['งานนำเสนอนักลงทุน ไทย / อังกฤษ', ['10 หัวข้อ', 'โหมดนำเสนอ'], 'พิมพ์'],
   users:         ['เพิ่ม–แก้ผู้ใช้ กำหนดหน้าที่เห็นรายคน และดูว่าใครออนไลน์', ['ผู้ใช้', 'สิทธิ์รายหน้า'], ''],
+  announce:      ['เก็บไฟล์ประกาศ PDF ฉบับลงนามของฝ่าย เปิดอ่านได้ทันที', ['ใช้อยู่', 'จะมีผล', 'ปักหมุด'], 'แนบไฟล์ PDF'],
+  pay_calendar:  ['ดูวันตัดรอบ วันจ่าย และวันหยุด ส่งเอกสารวันไหนจะได้จ่ายวันไหน', ['รายเดือน', 'ทั้งปี', 'วันหยุด'], ''],
+  import:        ['วางไฟล์แล้วบอกว่าเป็นข้อมูลอะไร ลงที่หน้าไหน', ['ตรวจชนิดไฟล์', 'รายการไฟล์ทั้งหมด'], ''],
+  user_approve:  ['คำขอเปิดบัญชีและลืมรหัสผ่านจากหน้าเข้าสู่ระบบ', ['ขอเปิดบัญชี', 'ลืมรหัสผ่าน'], ''],
+  roles:         ['ตั้งหน้าที่แต่ละบทบาทเห็นเป็นค่าเริ่มต้น', ['หน้าที่เห็น', 'สิทธิ์แก้ไข / ลบ'], ''],
+  menu:          ['จัดกลุ่ม ลำดับ และชื่อหมวดของเมนูให้ทั้งทีม', ['จัดหมวด', 'ตัวอย่างเมนู'], ''],
   audit_log:     ['ประวัติว่าใครแก้อะไรเมื่อไร', ['เข้าสู่ระบบ', 'แก้ไขข้อมูล'], ''],
   backup:        ['สำรองข้อมูลทั้งระบบ และกู้คืนเมื่อจำเป็น', ['สำรอง', 'กู้คืน'], ''],
 };
 
 /* ── สิทธิ์ + รายชื่อหน้า ─────────────────────────────────────────────── */
 const shCan = (k) => (window.WTPAuth ? window.WTPAuth.canViewPage(k) : true);
-const shGroups = () => window.WTP_PAGE_GROUPS || [];
+const shGroups = () => (window.wtpMenuGroups ? window.wtpMenuGroups() : []);   // เมนูตามที่หัวหน้าจัดไว้ (หน้า #menu)
 function shZoneGroups(zoneKey) {
   return shGroups().filter(g => g.zone === zoneKey)
     .map(g => ({ ...g, items: g.items.filter(it => shCan(it[0])) }))
@@ -217,7 +232,7 @@ function ShLogoMark({ h = 34 }) {
 function ShZoneSwitch({ zone, go }) {
   const pop = useShPop();
   const zs = shVisibleZones();
-  const parts = [['ด้านงาน', zs.filter(z => z.key !== 'system')], ['เครื่องมือ', zs.filter(z => z.key === 'system')]];
+  const parts = [['ด้านงาน', zs.filter(z => !SH_TOOLS.has(z.key))], ['เครื่องมือ', zs.filter(z => SH_TOOLS.has(z.key))]];
   return (
     <div ref={pop.ref} className="sh-popwrap sh-wide sh-nopresent">
       <button type="button" className="sh-zbtn" aria-expanded={pop.open} aria-haspopup="dialog" aria-label={'สลับด้านงาน — ตอนนี้อยู่ ' + zone.name}
@@ -375,17 +390,22 @@ function ShBell({ data, go }) {
   const pop = useShPop();
   const alerts = useShAlerts(data);
   const urgent = alerts.filter(a => a.severity === 'urgent').length;
+  const req = saReqOpen(useSaReq()).length;   // คำขอบัญชีที่รอหัวหน้า (0 เสมอถ้าไม่ใช่ manager)
+  const n = alerts.length + (req ? 1 : 0);
   return (
     <div ref={pop.ref} className="sh-popwrap sh-nopresent">
       <button type="button" className={'sh-tb sh-sq' + (pop.open ? ' is-on' : '')} aria-expanded={pop.open} aria-haspopup="dialog"
-        aria-label={'การแจ้งเตือน ' + alerts.length + ' รายการ'} title={'การแจ้งเตือน ' + alerts.length + ' รายการ'} onClick={() => pop.setOpen(!pop.open)}>
+        aria-label={'การแจ้งเตือน ' + n + ' รายการ'} title={'การแจ้งเตือน ' + n + ' รายการ'} onClick={() => pop.setOpen(!pop.open)}>
         <ShIcon d="bell" size={18} />
-        {alerts.length > 0 && <span className="sh-badge" style={{ background: urgent ? '#C23B2B' : '#257F45' }}>{alerts.length}</span>}
+        {n > 0 && <span className="sh-badge" style={{ background: urgent ? '#C23B2B' : '#257F45' }}>{n}</span>}
       </button>
       {pop.open && (
         <div role="dialog" aria-label="การแจ้งเตือน" className="sh-pop sh-popnar" style={{ right: 0, width: 360, gap: 4 }}>
-          <div className="sh-pophd"><b>การแจ้งเตือน</b><span>{alerts.length} รายการ{urgent ? ' · ด่วน ' + urgent : ''}</span></div>
-          {!alerts.length && <span style={{ padding: '8px 10px 14px', fontSize: 13, color: '#6C756F' }}>ไม่มีรายการที่ต้องดูตอนนี้</span>}
+          <div className="sh-pophd"><b>การแจ้งเตือน</b><span>{n} รายการ{urgent ? ' · ด่วน ' + urgent : ''}</span></div>
+          {req > 0 && <button type="button" className="sh-nrow" onClick={() => { pop.setOpen(false); go('user_approve'); }}>
+            <span className="sh-av" style={{ width: 32, height: 32, background: '#1F56B8' }}><ShIcon d="ucheck" size={16} /></span>
+            <span className="sh-utxt"><b>คำขอบัญชีรอดำเนินการ {req} รายการ</b><span>ขอเปิดบัญชี / ลืมรหัสผ่าน</span></span></button>}
+          {!n && <span style={{ padding: '8px 10px 14px', fontSize: 13, color: '#6C756F' }}>ไม่มีรายการที่ต้องดูตอนนี้</span>}
           {alerts.slice(0, 5).map(a => (
             <button key={a.id} type="button" className="sh-nrow" onClick={() => { pop.setOpen(false); go(a.action && shCan(a.action.route) ? a.action.route : 'alerts'); }}>
               <span className="sh-av" style={{ width: 32, height: 32, background: SH_SEV[a.severity][0] }}><ShIcon d={a.severity === 'track' ? 'clock' : 'warn'} size={16} /></span>
@@ -494,8 +514,14 @@ function ShTasksButton() {
 }
 
 /* ── บัญชีของฉัน ───────────────────────────────────────────────────────── */
+// โหมดมืด = กลับสีทั้งหน้าด้วย CSS (ท้าย styles.css) · จำต่อเครื่อง 'bio-theme' · index.html อ่านค่านี้ก่อนวาดหน้า
+function shSetTheme(dark) {
+  if (dark) document.documentElement.dataset.theme = 'dark'; else delete document.documentElement.dataset.theme;
+  try { localStorage.setItem('bio-theme', dark ? 'dark' : 'light'); } catch (_) {}
+}
 function ShAccount({ currentUser, onLogout }) {
   const pop = useShPop();
+  const [dark, setDark] = shState(() => document.documentElement.dataset.theme === 'dark');
   const u = currentUser || {};
   const name = u.displayName || u.username || 'ผู้ใช้';
   return (
@@ -512,6 +538,7 @@ function ShAccount({ currentUser, onLogout }) {
             <span style={{ fontSize: 12, color: '#6C756F' }}>{[SH_ROLE[u.role], u.username].filter(Boolean).join(' · ')}</span>
             {u.presentedBy && <span style={{ fontSize: 12, color: '#6C756F' }}>🎤 เข้าโดย {u.presentedBy}</span>}
           </div>
+          <button type="button" role="switch" aria-checked={dark} className="sh-row" onClick={() => { shSetTheme(!dark); setDark(!dark); }}><ShIcon d="moon" size={16} /><span style={{ flex: 1 }}>โหมดมืด</span><span className={'sh-sw' + (dark ? ' is-on' : '')} aria-hidden="true" /></button>
           <button type="button" className="sh-row" style={{ color: '#B42318' }} onClick={onLogout}><ShIcon d="logout" size={16} />ออกจากระบบ</button>
         </div>
       )}
@@ -551,7 +578,7 @@ function Topbar({ route, routes, data, currentUser, go, onMenuClick, menuOpen, o
 function ShBottomNav({ route, go }) {
   const cur = shZoneOfRoute(route);
   const short = { head: 'วิเคราะห์', receive: 'รับ', pay: 'จ่าย', bank: 'ธนาคาร' };
-  const tabs = shVisibleZones().filter(z => z.key !== 'system');
+  const tabs = shVisibleZones().filter(z => !SH_TOOLS.has(z.key));
   if (tabs.length < 2) return null;   // เปิดได้ด้านเดียว (เช่นผู้นำเสนอ) = ไม่ต้องมีแถบสลับ
   return (
     <nav className="sh-bottom" aria-label="ด้านงาน" style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}>
@@ -572,10 +599,11 @@ function Sidebar({ route, go, data, syncInfo = {}, currentUser, isOpen, onClose,
   const isHome = zone.key === 'home';
   const groups = isHome
     ? [
-        { key: 'z', label: 'ด้านงาน', items: shVisibleZones().filter(z => z.key !== 'home' && z.key !== 'system').map(z => [z.route, z.name, z.icon]) },
-        { key: 't', label: 'เครื่องมือ', items: [['alerts', 'ศูนย์แจ้งเตือนการเงิน', 'bell']].concat(shZoneCount('system') ? [['zone_system', 'ตั้งค่า', 'system']] : []) },
+        { key: 'z', label: 'ด้านงาน', items: shVisibleZones().filter(z => z.key !== 'home' && !SH_TOOLS.has(z.key)).map(z => [z.route, z.name, z.icon]) },
+        { key: 't', label: 'เครื่องมือ', items: [['alerts', 'ศูนย์แจ้งเตือนการเงิน', 'bell']].concat(shVisibleZones().filter(z => SH_TOOLS.has(z.key)).map(z => [z.route, z.name, z.icon])) },
       ]
-    : shZoneGroups(zone.key);
+    : zone.key === 'import' ? [] : shZoneGroups(zone.key);   // ศูนย์นำเข้ามีหน้าเดียว = หน้ารวมของตัวเอง
+  const reqN = saReqOpen(useSaReq()).length;
   const nOpen = (list, f) => (list || []).filter(f).length || null;
   const counts = {
     projects: (data.projects || []).length || null,
@@ -583,6 +611,7 @@ function Sidebar({ route, go, data, syncInfo = {}, currentUser, isOpen, onClose,
     data_payable: (data.payables || []).length || null,
     checks: nOpen(data.checks, c => c.status === 'pending' || c.status === 'clearing'),
     debt: nOpen(data.debtMaster, r => r.status === 'Active'),
+    user_approve: reqN || null, zone_system: reqN || null,
     // เตือนเฉพาะคนที่เปิดการเตือนบันทึกยอดธนาคารไว้ (หน้าจัดการผู้ใช้)
     daily_balance: currentUser && currentUser.notifyDailyBalance ? (shBalanceToday(data).missing || null) : null,
   };
@@ -635,7 +664,7 @@ function Sidebar({ route, go, data, syncInfo = {}, currentUser, isOpen, onClose,
           <button type="button" className="sh-sbx sh-sbcol" aria-label={collapsed ? 'ขยายเมนู' : 'ยุบเมนู'} title={collapsed ? 'ขยายเมนู' : 'ยุบเมนู'} onClick={onToggleCollapse}><ShIcon d={collapsed ? 'expand' : 'collapse'} size={15} sw={2.2} /></button>
           <button type="button" className="sh-sbx sh-sbclose" aria-label="ปิดเมนู" onClick={onClose}><ShIcon d="collapse" size={15} sw={2.2} /></button>
         </div>
-        {link(zone.route, isHome ? 'ภาพรวมทั้งหมด' : 'ภาพรวม' + zone.name, 'grid')}
+        {link(zone.route, isHome ? 'ภาพรวมทั้งหมด' : zone.key === 'import' ? 'นำเข้าข้อมูล' : 'ภาพรวม' + zone.name, 'grid')}
         {groups.map(g => (
           <div key={g.key} className="sh-grp">
             <div className="sh-glbl">{g.label}</div>

@@ -95,15 +95,26 @@ const PAGE_GROUPS = [
     ['warroom2', 'War Room · รายปี',   'insight'],
     ['investor', 'Investor Dashboard', 'present'],
   ] },
+  // ── ประกาศ & ปฏิทิน · ศูนย์นำเข้า (2026-12-22)
+  { key: 'news', zone: 'news', label: 'ประกาศ & ปฏิทิน', items: [
+    ['announce',     'ประกาศภายในฝ่าย',             'mega'],
+    ['pay_calendar', 'ปฏิทินรอบจ่าย & วันหยุด',     'calendar'],
+  ] },
+  { key: 'import', zone: 'import', label: 'ศูนย์นำเข้า', items: [
+    ['import', 'นำเข้าข้อมูล', 'upload'],
+  ] },
   // ── ตั้งค่า — manager เท่านั้น (บังคับใน canViewPage — เลือกให้ role อื่นไม่ได้)
   { key: 'system', zone: 'system', label: 'ระบบ', managerOnly: true, items: [
-    ['users',     'จัดการผู้ใช้ & สิทธิ์', 'users'],
+    ['users',        'จัดการผู้ใช้ & สิทธิ์', 'users'],
+    ['user_approve', 'อนุมัติผู้ใช้',         'ucheck'],
+    ['roles',        'บทบาท & สิทธิ์',        'shield'],
+    ['menu',         'จัดหมวดหมู่เมนู',       'grid'],
     ['audit_log', 'Audit Log',            'history'],
     ['backup',    'สำรอง / กู้คืนข้อมูล', 'database'],
   ] },
 ];
 // หน้าที่ไม่อยู่ในตัวเลือกสิทธิ์ — สิทธิ์ตามหน้าอื่น: alerts = เท่าหน้าหลัก · zone_* = เปิดได้ถ้าเปิดหน้าในด้านนั้นได้อย่างน้อย 1 หน้า
-const EXTRA_ROUTES = new Set(['alerts', 'zone_receive', 'zone_pay', 'zone_bank', 'zone_head', 'zone_system']);
+const EXTRA_ROUTES = new Set(['alerts', 'zone_receive', 'zone_pay', 'zone_bank', 'zone_head', 'zone_news', 'zone_system']);
 const PAGE_ORDER   = PAGE_GROUPS.reduce((a, g) => a.concat(g.items.map(it => it[0])), []);
 const PAGE_KEY_SET = new Set(PAGE_ORDER);
 const PAGE_LABEL   = {};
@@ -111,6 +122,46 @@ PAGE_GROUPS.forEach(g => g.items.forEach(([k, label]) => { PAGE_LABEL[k] = label
 const MANAGER_ONLY_PAGES = new Set(PAGE_GROUPS
   .filter(g => g.managerOnly)
   .reduce((a, g) => a.concat(g.items.map(it => it[0])), []));
+const PAGE_ICON = {};
+PAGE_GROUPS.forEach(g => g.items.forEach(([k, , icon]) => { PAGE_ICON[k] = icon; }));
+
+// ─── ค่าที่หัวหน้าการเงินตั้งให้ทั้งทีม (หน้า #menu / #roles · 2026-12-22) ───────
+//   WTPOverride 'menu.layout' = { v:1, z:{ ด้านงาน: [{key,label,items:[หน้า]}] } } · 'roles.pages' = { role: 'หน้า,หน้า' }
+//   ★ เรียกหลายร้อยครั้งต่อการวาดหนึ่งรอบ → จำผลไว้ แล้วล้างเมื่อ manualOverrides เปลี่ยน (event wtp-override-change)
+let _shellCfg = null;
+window.addEventListener('wtp-override-change', () => { _shellCfg = null; });
+function wtpLoadShellCfg() {
+  if (_shellCfg) return _shellCfg;
+  const read = (k) => { try { const v = JSON.parse(String(all[k] || '{}')); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (_) { return {}; } };
+  let all = {};
+  try { all = WTPOverride._load(); } catch (_) {}
+  const roles = read('roles.pages');
+  _shellCfg = { raw: String(all['menu.layout'] || '') + '|' + String(all['roles.pages'] || ''), roles, groups: wtpApplyMenu(read('menu.layout')) };
+  return _shellCfg;
+}
+// วางหน้าตามที่จัดไว้ · หน้าที่ไม่รู้จักตัดทิ้ง · หน้าที่ไม่ได้อยู่ในการจัด (เช่นหน้าใหม่) กลับไปหมวดเดิมของมัน = ไม่มีหน้าไหนหาย
+function wtpApplyMenu(cfg) {
+  const z = cfg.z;
+  if (!z || typeof z !== 'object') return PAGE_GROUPS;
+  const item = {}, seen = new Set(), out = [];
+  PAGE_GROUPS.forEach(g => g.items.forEach(it => { item[it[0]] = it; }));
+  const zones = [...new Set(PAGE_GROUPS.map(g => g.zone))];
+  zones.forEach(zone => {
+    if (zone === 'home' || zone === 'import' || !Array.isArray(z[zone])) return;
+    z[zone].forEach((g, i) => {
+      const items = (Array.isArray(g.items) ? g.items : []).filter(k => item[k] && k !== 'home' && k !== 'import' && !seen.has(k)
+        && MANAGER_ONLY_PAGES.has(k) === (zone === 'system') && seen.add(k)).map(k => item[k]);
+      out.push({ key: String(g.key || zone + i), zone, label: String(g.label || 'เมนู'), items });
+    });
+  });
+  PAGE_GROUPS.forEach(g => {
+    const miss = g.items.filter(it => !seen.has(it[0]));
+    if (!miss.length) return;
+    const at = out.find(x => x.key === g.key && x.zone === g.zone);
+    if (at) at.items = at.items.concat(miss); else out.push({ ...g, items: miss });
+  });
+  return out;
+}
 
 // ─── "หน้าที่เลือกเอง" รายคน ────────────────────────────────────────────────
 // เก็บเป็น CSV string ในฟิลด์ `pages` ของแถว users (สตริงล้วน → sync ผ่าน jsonb
@@ -135,7 +186,7 @@ function wtpPagesToStr(raw) { return wtpParsePages(raw).join(','); }
 const ROLE_PERMS = {
   // ผู้บริหาร — เห็นเฉพาะ Dashboard (รายงานรับเงินรายวัน + War Room) — ไม่เห็นประมาณการ
   viewer: {
-    pages: new Set(['home', 'daily', 'warroom1', 'warroom2', 'cashflow_present']),
+    pages: new Set(['home', 'daily', 'warroom1', 'warroom2', 'cashflow_present', 'announce', 'pay_calendar']),
     canEdit: false, canDelete: false, canApprove: false, canManageUsers: false,
   },
   // ฝ่ายการเงิน — ทำงานปกติ เพิ่ม/แก้ได้ แต่ลบไม่ได้ + ไม่เห็น audit + users
@@ -150,7 +201,7 @@ const ROLE_PERMS = {
   },
   // เจ้าของ — ดูได้ทุกหน้า แต่แก้/ลบไม่ได้ + ไม่เห็น audit + users + บันทึก/บัญชีธนาคาร
   owner: {
-    pages: '*', excludePages: new Set(['users', 'audit_log', 'backup', 'daily_balance', 'data_bank', 'bank_diary', 'bank_recon']),
+    pages: '*', excludePages: new Set(['users', 'audit_log', 'backup', 'daily_balance', 'data_bank', 'bank_diary', 'bank_recon', 'import']),
     canEdit: false, canDelete: false, canApprove: false, canManageUsers: false,
   },
   // ผู้นำเสนอ (2026-11-25 · แบบ Water POG) — บัญชีกลางสำหรับพรีเซนต์ เห็นแค่กลุ่ม "งบการเงิน" 3 หน้า
@@ -172,6 +223,17 @@ function _getRole() {
   return (s && s.role) || 'viewer';
 }
 function _getPerms(role) { return ROLE_PERMS[role] || ROLE_PERMS.viewer; }
+// หน้าที่บทบาทนี้เห็น — ค่าที่ตั้งในหน้า บทบาท & สิทธิ์ ชนะค่าในโค้ด (ยกเว้น manager เห็นครบเสมอ)
+function _roleSees(role, route) {
+  const p = _getPerms(role);
+  if (MANAGER_ONLY_PAGES.has(route) && p.canManageUsers !== true) return false;
+  if (p.canManageUsers !== true && PAGE_KEY_SET.has(route)) {
+    const set = wtpParsePages(wtpLoadShellCfg().roles[role]);
+    if (set.length) return set.includes(route);
+  }
+  if (p.pages === '*') return !p.excludePages || !p.excludePages.has(route);
+  return p.pages.has(route);
+}
 // หน้าที่ manager เลือกไว้ให้ user คนนี้ — null = ไม่ได้กำหนด → ใช้ตาม role
 // (session.pages ถูกเติมจากแถว users ตอน sync — ดู effect ใน App)
 function _getCustomPages() {
@@ -181,26 +243,25 @@ function _getCustomPages() {
 window.WTPAuth = {
   role() { return _getRole(); },
   can(action) { return _getPerms(_getRole())[action] === true; },
+  roleCan(role, action) { return _getPerms(role)[action] === true; },
   // หน้าที่ role นี้เห็นตามค่าตั้งต้น (ยังไม่คิดรายการที่เลือกเอง) — หน้า Users ใช้ตั้งค่าเริ่มต้นให้ช่องติ๊ก
   rolePages(role) {
-    const p = _getPerms(role || _getRole());
-    if (p.pages === '*') return PAGE_ORDER.filter(k => !(p.excludePages && p.excludePages.has(k)));
-    return PAGE_ORDER.filter(k => p.pages.has(k));
+    const r = role || _getRole();
+    return PAGE_ORDER.filter(k => _roleSees(r, k));
   },
   hasCustomPages() { return !!_getCustomPages(); },
   canViewPage(route) {
     if (route === 'alerts') return this.canViewPage('home');
     if (EXTRA_ROUTES.has(route)) {
       const zone = route.slice(5);
-      return PAGE_GROUPS.some(g => g.zone === zone && g.items.some(it => this.canViewPage(it[0])));
+      return wtpLoadShellCfg().groups.some(g => g.zone === zone && g.items.some(it => this.canViewPage(it[0])));
     }
     const p = _getPerms(_getRole());
     // ★ พื้นบังคับ: หน้ากลุ่ม "ระบบ" ต้องเป็น manager เสมอ — รายการที่เลือกเองข้ามข้อนี้ไม่ได้
     if (MANAGER_ONLY_PAGES.has(route) && p.canManageUsers !== true) return false;
     const custom = _getCustomPages();
     if (custom) return custom.has(route);
-    if (p.pages === '*') return !p.excludePages || !p.excludePages.has(route);
-    return p.pages.has(route);
+    return _roleSees(_getRole(), route);
   },
   // First page this user is allowed to see — used for redirecting after login
   firstAllowedPage(allRoutes) {
@@ -209,7 +270,8 @@ window.WTPAuth = {
     return (allRoutes || PAGE_ORDER).find(r => this.canViewPage(r)) || 'daily';
   },
 };
-Object.assign(window, { WTP_PAGE_GROUPS: PAGE_GROUPS, WTP_PAGE_LABEL: PAGE_LABEL, wtpParsePages, wtpPagesToStr });
+Object.assign(window, { WTP_PAGE_GROUPS: PAGE_GROUPS, WTP_PAGE_LABEL: PAGE_LABEL, WTP_PAGE_ICON: PAGE_ICON, WTP_MANAGER_PAGES: MANAGER_ONLY_PAGES,
+  wtpMenuGroups: () => wtpLoadShellCfg().groups, wtpRoleCfg: () => wtpLoadShellCfg().roles, wtpParsePages, wtpPagesToStr });
 
 // ★ Loading state กลางจอ — โชว์ระหว่างดึงข้อมูลจาก server รอบแรก (แทนหน้าว่าง/ศูนย์)
 function DataLoadingState() {
@@ -313,6 +375,15 @@ function App() {
   aEffect(() => {
     window.dispatchEvent(new CustomEvent('wtp-override-change', { detail: { key: '*' } }));
   }, [data.manualOverrides]);
+
+  // เมนู/บทบาทที่หัวหน้าตั้งไว้เปลี่ยน (จากเครื่องนี้หรือเครื่องอื่น) → วาดเมนูและตรวจสิทธิ์ใหม่
+  const [shellRaw, setShellRaw] = aState(() => wtpLoadShellCfg().raw);
+  aEffect(() => {
+    const on = () => setShellRaw(wtpLoadShellCfg().raw);
+    on();
+    window.addEventListener('wtp-override-change', on);
+    return () => window.removeEventListener('wtp-override-change', on);
+  }, []);
 
   // ── ติด class role-<role> ที่ <body> เพื่อให้ CSS ซ่อน ✏️ ของ owner ได้ทุกตำแหน่ง
   aEffect(() => {
@@ -667,7 +738,7 @@ function App() {
         setRoute(allowed);
       }
     }
-  }, [route, isLoggedIn, currentUser]);
+  }, [route, isLoggedIn, currentUser, shellRaw]);
 
   // Apply tweaks to CSS vars
   aEffect(() => {
@@ -710,7 +781,9 @@ function App() {
     home:  { label: 'หน้าหลัก', title: 'หน้าหลัก · Financial Console', icon: 'home' },
     alerts: { label: 'ศูนย์แจ้งเตือนการเงิน', title: 'Financial Alert Center', icon: 'home' },
     zone_receive: { label: 'ด้านรับ' }, zone_pay: { label: 'ด้านจ่าย' }, zone_bank: { label: 'ด้านธนาคาร' },
-    zone_head: { label: 'วิเคราะห์ & นำเสนอ' }, zone_system: { label: 'ตั้งค่า' },
+    zone_head: { label: 'วิเคราะห์ & นำเสนอ' }, zone_news: { label: 'ประกาศ & ปฏิทิน' }, zone_system: { label: 'ตั้งค่า' },
+    announce: { label: 'ประกาศภายในฝ่าย' }, pay_calendar: { label: 'ปฏิทินรอบจ่าย & วันหยุด' }, import: { label: 'ศูนย์นำเข้าข้อมูล' },
+    user_approve: { label: 'อนุมัติผู้ใช้' }, roles: { label: 'บทบาท & สิทธิ์' }, menu: { label: 'จัดหมวดหมู่เมนู' },
     daily: { label: 'รายงานรับเงินประจำวัน', title: 'Daily Revenue', icon: 'daily' },
     warroom1: { label: 'War Room — รายรับ (หน้า 1)', title: 'Revenue Collection', icon: 'receivables' },
     warroom2: { label: 'War Room — รายปี (หน้า 2)', title: 'Annual Cash Flow', icon: 'forecast' },
@@ -752,6 +825,13 @@ function App() {
     case 'alerts':         page = <AlertCenterPage data={data} />; break;
     case 'zone_receive': case 'zone_pay': case 'zone_bank': case 'zone_head': case 'zone_system':
                            page = <ZoneHubPage zoneKey={route.slice(5)} data={data} go={go} />; break;
+    case 'zone_news':      page = <NewsHubPage data={data} go={go} />; break;
+    case 'announce':       page = <AnnouncePage go={go} toast={pushToast} />; break;
+    case 'pay_calendar':   page = <PayCalendarPage data={data} go={go} toast={pushToast} />; break;
+    case 'import':         page = <ImportCenterPage go={go} />; break;
+    case 'user_approve':   page = <UserApprovePage data={data} setData={setData} toast={pushToast} />; break;
+    case 'roles':          page = <RolesPage data={data} go={go} toast={pushToast} />; break;
+    case 'menu':           page = <MenuSettingsPage toast={pushToast} />; break;
     case 'warroom1':       page = <WarRoomPage1 data={data} setData={setData} toast={pushToast} />; break;
     case 'warroom2':       page = <WarRoomPage2 data={data} setData={setData} toast={pushToast} />; break;
     case 'cashflow':       page = <CashFlowDashboard data={data} setData={setData} toast={pushToast} />; break;
