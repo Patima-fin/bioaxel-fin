@@ -15,8 +15,57 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=Noto+Sans+Thai+Looped:wght@400;500;600;700&family=Kanit:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="app/styles.css?v=20261222extras" />
+  <link rel="stylesheet" href="app/styles.css?v=20261222load" />
 
+  <style>
+    /* Critical above-the-fold for splash */
+    html, body { background: #f4f8f5; margin: 0; }
+    /* หน้ารอโหลดตอนเปิดเว็บ (ตามแบบ Loader look="pill") · % และแถบ = app/boot_loader.js · โหมดมืดกลับสีจาก filter ที่ <html> */
+    #splash { position: fixed; inset: 0; z-index: 9999; overflow: hidden; box-sizing: border-box; padding: 24px 24px 9vh; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+      background: radial-gradient(900px 560px at 50% 42%, #fff, transparent 70%), #f5f9f6; color: #57635b; font: 400 13.5px/1.5 "IBM Plex Sans Thai", "IBM Plex Sans", Tahoma, sans-serif; transition: opacity .32s ease .95s; }
+    #splash.gone { opacity: 0; pointer-events: none; }
+    html[data-theme=dark] #splash img { filter: none !important; }
+    .ld-in { display: flex; flex-direction: column; align-items: center; animation: ldIn .45s ease both; }
+    .ld-in img { width: 180px; height: auto; display: block; }
+    .ld-cap { margin-top: 16px; font-size: 12px; font-weight: 600; letter-spacing: .24em; }
+    .ld-slot { margin-top: 34px; height: 76px; display: flex; align-items: center; justify-content: center; }
+    .ld-pill { position: relative; width: 380px; height: 46px; box-sizing: border-box; border-radius: 999px; overflow: hidden; background: linear-gradient(180deg, #fff, #edf4ef); border: 1px solid #e0ebe3; box-shadow: 0 12px 30px rgba(12, 61, 32, .10), inset 0 1px 0 #fff, inset 0 -3px 8px rgba(12, 61, 32, .06);
+      transition: width .42s cubic-bezier(.65,0,.35,1) .3s, height .42s cubic-bezier(.65,0,.35,1) .3s, box-shadow .4s ease .2s, border-color .4s ease .2s; }
+    .ld-pill canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; transition: opacity .3s ease .28s; }
+    .ld-pct { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; color: #0f1913; transition: opacity .2s ease .22s; }
+    .ld-pill svg { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; margin: -15px 0 0 -15px; opacity: 0; transition: opacity .2s ease .5s; }
+    .ld-pill path { stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset .4s cubic-bezier(.65,0,.35,1) .55s; }
+    .ld-pill[data-done="1"] { width: 72px; height: 72px; background: radial-gradient(circle at 50% 40%, #f2fff8, #d3f6e3); border-color: #a8e9c7; box-shadow: 0 0 0 8px rgba(60, 196, 138, .12), 0 0 34px rgba(60, 196, 138, .35), inset 0 1px 0 #fff; }
+    .ld-pill[data-done="1"] :is(canvas, .ld-pct) { opacity: 0; } .ld-pill[data-done="1"] svg { opacity: 1; } .ld-pill[data-done="1"] path { stroke-dashoffset: 0; }
+    .ld-line { margin-top: 10px; display: flex; align-items: center; gap: 6px; } #splash.gone .ld-line { color: #0e7a4b; font-weight: 600; } #splash.gone .ld-dots { display: none; }
+    .ld-dots { display: inline-flex; gap: 3px; } .ld-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; animation: ldDot 1s ease-in-out infinite; } .ld-dots i:nth-child(2) { animation-delay: .15s; } .ld-dots i:nth-child(3) { animation-delay: .3s; }
+    .ld-slow { margin-top: 12px; color: #8a5a00; }
+    .ld-foot { position: absolute; left: 0; right: 0; bottom: 22px; padding: 0 16px; font-size: 12px; }
+    @keyframes ldIn { from { opacity: 0; transform: translateY(10px); } }
+    @keyframes ldDot { 0%, 70%, 100% { transform: translateY(0); opacity: .35; } 35% { transform: translateY(-4px); opacity: 1; } }
+    @media (max-width: 559px) { .ld-in img { width: 150px; } .ld-pill { width: min(300px, 80vw); } }
+    @media (prefers-reduced-motion: reduce) { #splash, #splash * { animation: none !important; transition-duration: .01ms !important; } }
+    @media print { #splash { display: none; } }
+    .no-anim *, .no-anim *:before, .no-anim *:after { animation-duration: 0ms !important; transition: none !important; }
+  </style>
+</head>
+<body>
+  <div id="splash" role="status" aria-label="กำลังโหลด BIOAXEL Financial Console">
+    <div class="ld-in">
+      <img src="bioaxel_logo.png?v=20260618" alt="BIOAXEL" width="640" height="425" />
+      <span class="ld-cap">FINANCIAL CONSOLE</span>
+      <div class="ld-slot"><div class="ld-pill"><canvas aria-hidden="true"></canvas><span class="ld-pct" aria-hidden="true">3%</span>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="#0E7A4B" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div></div>
+      <span class="ld-line"><span class="ld-msg">กำลังเชื่อมต่อระบบ</span><span class="ld-dots" aria-hidden="true"><i></i><i></i><i></i></span></span>
+      <span class="ld-slow" hidden>ใช้เวลานานกว่าปกติ ตรวจอินเทอร์เน็ตแล้วกด F5 เพื่อโหลดใหม่</span>
+    </div>
+    <span class="ld-foot">บริษัท ไบโอแอ็กซ์เซลล์ จำกัด · ระบบการเงินภายในบริษัท</span>
+  </div>
+  <script src="app/boot_loader.js?v=20261222load"></script>
+
+  <div id="root"></div>
+
+  <!-- ★ ไลบรารีอยู่หลัง #splash โดยตั้งใจ: หน้ารอโหลดขึ้นทันที ไม่ต้องรอ CDN -->
   <!-- React + Babel (pinned with integrity) -->
   <script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
   <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
@@ -30,39 +79,6 @@
 
   <!-- Supabase JS (UMD global window.supabase) — ใช้เมื่อ WTP_CONFIG.BACKEND === 'supabase' -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
-
-  <style>
-    /* Critical above-the-fold for splash */
-    html, body { background: #f4f8f5; margin: 0; }
-    #splash { position: fixed; inset: 0; display: grid; place-items: center; z-index: 9999; transition: opacity 360ms ease;
-      background: radial-gradient(1200px 600px at 50% -10%, #e9f7ee 0%, #f4f8f5 55%, #eef6f0 100%); }
-    #splash.gone { opacity: 0; pointer-events: none; }
-    #splash .box { text-align: center; animation: rise 600ms cubic-bezier(.2,.7,.2,1) both; }
-    #splash .logo { width: 168px; height: auto; display: block; margin: 0 auto; animation: float 3s ease-in-out infinite; filter: drop-shadow(0 14px 30px rgba(31, 120, 60, 0.18)); }
-    #splash .lbl { margin-top: 22px; color: #5a6478; font: 500 14px/1.4 "IBM Plex Sans Thai", system-ui; letter-spacing: .2px; }
-    #splash .bar { margin: 18px auto 0; width: 200px; height: 4px; border-radius: 99px; background: #dfe7f3; overflow: hidden; position: relative; }
-    /* Material-style indeterminate: 2 แท่งซ้อนกันต่อเนื่อง — มีแท่งวิ่งตลอดเวลา ไม่มีช่องว่าง/รีสตาร์ทกระตุก */
-    #splash .bar::before, #splash .bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; border-radius: 99px;
-      background: linear-gradient(90deg, #2e8b4a, #43a05f); will-change: left, right; }
-    #splash .bar::before { animation: indet1 2.1s cubic-bezier(.65,.815,.735,.395) infinite; }
-    #splash .bar::after  { animation: indet2 2.1s cubic-bezier(.165,.84,.44,1) infinite; animation-delay: 1.05s; }
-    @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
-    @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
-    @keyframes indet1 { 0% { left: -35%; right: 100%; } 60% { left: 100%; right: -90%; } 100% { left: 100%; right: -90%; } }
-    @keyframes indet2 { 0% { left: -200%; right: 100%; } 60% { left: 107%; right: -8%; } 100% { left: 107%; right: -8%; } }
-    .no-anim *, .no-anim *:before, .no-anim *:after { animation-duration: 0ms !important; transition: none !important; }
-  </style>
-</head>
-<body>
-  <div id="splash">
-    <div class="box">
-      <img class="logo" src="bioaxel_logo.png?v=20260618" alt="BIOAXEL" />
-      <div class="lbl">กำลังโหลด Financial Console…</div>
-      <div class="bar"></div>
-    </div>
-  </div>
-
-  <div id="root"></div>
 
   <!-- Data + Components + Tweaks panel + App -->
   <script src="app/config.js?v=20261125present"></script>
@@ -111,27 +127,11 @@
   <script type="text/babel" src="app/page_balance_sheet.jsx?v=20261125exn"></script>
   <script type="text/babel" src="app/page_budget.jsx?v=20260623i"></script>
   <script type="text/babel" src="app/page_investor.jsx?v=20260623i"></script>
-  <script type="text/babel" src="app/shell_nav.jsx?v=20261222extras"></script>
+  <script type="text/babel" src="app/shell_nav.jsx?v=20261222green"></script>
   <script type="text/babel" src="app/page_hubs.jsx?v=20261222extras"></script>
   <script type="text/babel" src="app/page_news.jsx?v=20261222extras"></script>
   <script type="text/babel" src="app/page_shell_admin.jsx?v=20261222extras"></script>
-  <script type="text/babel" src="app/app.jsx?v=20261222extras"></script>
+  <script type="text/babel" src="app/app.jsx?v=20261222load"></script>
 
-  <script>
-    // Hide splash once React mounts
-    const obs = new MutationObserver(() => {
-      const root = document.getElementById('root');
-      if (root && root.children.length > 0) {
-        const sp = document.getElementById('splash');
-        if (sp) {
-          sp.classList.add('gone');
-          setTimeout(() => sp.remove(), 400);
-        }
-        obs.disconnect();
-      }
-    });
-    obs.observe(document.getElementById('root'), { childList: true });
-    setTimeout(() => { const sp = document.getElementById('splash'); if (sp) { sp.classList.add('gone'); setTimeout(() => sp.remove(), 400); } }, 4000);
-  </script>
 </body>
 </html>

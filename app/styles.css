@@ -153,15 +153,23 @@ button { font: inherit; color: inherit; }
 .field label { font-size: 11.5px; color: var(--ink-600); font-weight: 500; }
 
 /* ---------------------------------- Card primitives ---------------------------------- */
-/* ── Data loading state (ดึงข้อมูลจาก server รอบแรก) ── */
-.wtp-loading { display: flex; flex-direction: column; align-items: center; justify-content: center;
-  min-height: 58vh; gap: 14px; text-align: center; }
-.wtp-loading-spin { width: 44px; height: 44px; border-radius: 50%;
-  border: 4px solid var(--ink-100, #e2e8f2); border-top-color: var(--brand-500, #2e8b4a);
-  animation: wtpSpin 0.8s linear infinite; }
-.wtp-loading-text { font-size: 16px; font-weight: 600; color: var(--ink-700, #334155); }
-.wtp-loading-sub { font-size: 13px; color: var(--ink-400, #94a3b8); }
-@keyframes wtpSpin { to { transform: rotate(360deg); } }
+/* ── โครงหน้าระหว่างดึงข้อมูลรอบแรก (DataLoadingState ใน app.jsx) ── */
+.ldp { --a: #257f45; --ln: color-mix(in srgb, var(--a) 18%, #fff); position: relative; box-sizing: border-box; height: calc(100vh - 64px); overflow: hidden; padding: 22px 28px; display: flex; flex-direction: column; gap: 18px; background: radial-gradient(1200px 440px at 85% -140px, color-mix(in srgb, var(--a) 13%, transparent), transparent 70%), #f5faf6; }
+.ldp-top { position: absolute; left: 0; right: 0; top: 0; height: 3px; overflow: hidden; background: color-mix(in srgb, var(--a) 16%, transparent); } .ldp-top i { position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: 3px; background: linear-gradient(90deg, transparent, var(--a), #7ec08c, transparent); animation: ldpBar 1.2s ease-in-out infinite; }
+.ldp-sk { display: block; background: linear-gradient(90deg, color-mix(in srgb, var(--a) 15%, #fff) 0%, color-mix(in srgb, var(--a) 3%, #fff) 45%, color-mix(in srgb, var(--a) 15%, #fff) 90%) 0 0 / 1200px 100% fixed; animation: ldpSk 1.5s linear infinite; }
+.ldp-hd { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; } .ldp-hd > div:first-child { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.ldp-chip { flex: none; max-width: 100%; box-sizing: border-box; display: inline-flex; align-items: center; gap: 10px; padding: 8px 16px 8px 10px; border-radius: 999px; background: #fff; border: 1px solid var(--ln); box-shadow: 0 6px 18px color-mix(in srgb, var(--a) 16%, transparent); font-size: 13.5px; color: #0f1913; } .ldp-chip b { font-weight: 600; } .ldp-chip .ld-dots { flex: none; color: #6c756f; }
+.ldp-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ldp-fill { flex: none; position: relative; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--a); overflow: hidden; } .ldp-fill i { position: absolute; left: -60%; top: 0; width: 220%; height: 220%; border-radius: 42%; background: linear-gradient(180deg, #9ad1a5, var(--a)); transform: translateY(48%); animation: ldpFill 1.8s ease-in-out infinite; }
+.ldp-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; } .ldp-kpis > div { background: #fff; border: 1px solid var(--ln); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.ldp-tbl { flex: 1 1 auto; min-height: 0; background: #fff; border: 1px solid var(--ln); border-radius: 16px; overflow: hidden; } .ldp-tools { display: flex; align-items: center; gap: 10px; padding: 14px 16px; }
+.ldp-row { display: grid; grid-template-columns: .8fr 1.7fr 1fr 1fr .7fr; gap: 18px; align-items: center; padding: 15px 16px; border-top: 1px solid var(--ln); } .ldp-row.is-head { padding: 12px 16px; background: color-mix(in srgb, var(--a) 6%, #fff); }
+@keyframes ldpBar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes ldpSk { from { background-position: -600px 0; } to { background-position: 600px 0; } }
+@keyframes ldpFill { 0% { transform: translateY(100%); } 60% { transform: translateY(28%) rotate(160deg); } 100% { transform: translateY(100%) rotate(360deg); } }
+@media (max-width: 1023.98px) { .ldp { height: calc(100vh - 122px); } }
+@media (max-width: 760px) { .ldp { padding: 16px; } .ldp-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ldp-kpis > :nth-child(n+3), .ldp-tools > :last-child, .ldp-row > :nth-child(n+4) { display: none; } .ldp-row { grid-template-columns: 1.2fr 1fr .8fr; } }
+@media (prefers-reduced-motion: reduce) { .ldp *, .ldp { animation: none !important; } }
 
 .card {
   background: var(--panel);
@@ -1951,8 +1959,8 @@ body.role-owner [data-owner-readonly] { pointer-events: none !important; cursor:
 .sh-pin { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 9px; background: transparent; display: grid; place-items: center; } .sh-pin:disabled { cursor: not-allowed; opacity: .5; }
 .sh-link.is-cur { margin-right: 0; padding-right: 6px; border-radius: 14px 0 0 14px; background: var(--bg); font-weight: 700; }
 .sh-link.is-cur::before, .sh-link.is-cur::after { content: ""; position: absolute; right: 0; width: 18px; height: 18px; pointer-events: none; }
-.sh-link.is-cur::before { top: -18px; border-bottom-right-radius: 18px; box-shadow: 7px 7px 0 7px var(--bg); clip-path: inset(0); }
-.sh-link.is-cur::after { bottom: -18px; border-top-right-radius: 18px; box-shadow: 7px -7px 0 7px var(--bg); clip-path: inset(0); }
+.sh-link.is-cur::before { top: -18px; background: radial-gradient(circle at 0 0, transparent 17.5px, var(--bg) 18px); }
+.sh-link.is-cur::after { bottom: -18px; background: radial-gradient(circle at 0 100%, transparent 17.5px, var(--bg) 18px); }
 .sh-sync { flex: none; display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px 12px 24px; border: 0; border-top: 1px solid rgba(15, 25, 19, .07); background: none; color: var(--ink-600); font-size: 11.5px !important; text-align: left; } .sh-synct { flex: 1; }
 .sb.is-collapsed .sh-sbhd { flex-direction: column; gap: 8px; margin: 0; padding: 0; background: none; }
 .sb.is-collapsed .sh-sbt, .sb.is-collapsed .sh-lname, .sb.is-collapsed .sh-glbl, .sb.is-collapsed .sh-cnt, .sb.is-collapsed .sh-pin, .sb.is-collapsed .sh-synct { display: none; }
@@ -1962,6 +1970,18 @@ body.role-owner [data-owner-readonly] { pointer-events: none !important; cursor:
 .sb.is-collapsed .sh-link::before, .sb.is-collapsed .sh-link::after { display: none; }
 .sb.is-collapsed .sh-linkb { justify-content: center; height: 44px; padding: 0; } .sb.is-collapsed .sh-linkb svg { width: 19px; height: 19px; }
 .sb.is-collapsed .sh-sync { justify-content: center; padding: 10px 0 12px; }
+
+/* สีเมนูข้าง = เขียวเข้มแบบเดียวกันทุกหน้า (ตามแบบ: data-water-side="login") · ไม่แยกสีตามด้านงาน */
+.sb { background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 300 260' fill='none'%3E%3Cg transform='translate(70 214) rotate(-18) scale(.98)'%3E%3Cpath d='M0 0 C 46 -78 150 -112 236 -96 C 252 -10 214 92 122 116 C 66 130 18 92 0 0 Z' fill='%23B9E6A0' fill-opacity='.075'/%3E%3Cpath d='M0 0 C 70 -6 160 -40 236 -96 M46 -6 C 60 -34 74 -56 98 -78 M92 -18 C 110 -44 130 -64 158 -88 M60 -3 C 78 22 88 48 92 84 M110 -26 C 134 -4 148 28 152 70 M156 -50 C 178 -34 192 -10 198 24' stroke='%23E4F6D8' stroke-opacity='.17' stroke-width='1.3'/%3E%3C/g%3E%3Ccircle cx='40' cy='226' r='92' stroke='%23DFF0E3' stroke-opacity='.10' stroke-width='16' stroke-dasharray='34 14.2'/%3E%3Ccircle cx='40' cy='226' r='72' stroke='%23DFF0E3' stroke-opacity='.10' stroke-width='1.4'/%3E%3C/svg%3E") bottom center / 100% auto no-repeat, linear-gradient(160deg, #1b6b38 0%, #124d29 55%, #0c3d20 100%); color: #fff; }
+.sb :focus-visible { outline-color: #b0d6b6; outline-offset: -2px; }
+.sb nav { scrollbar-color: rgba(255, 255, 255, .3) transparent; }
+.sh-sbhd { background: rgba(255, 255, 255, .105); box-shadow: inset 0 0 0 1px rgba(217, 238, 222, .17); } .sb.is-collapsed .sh-sbhd { box-shadow: none; }
+.sh-sbic { color: #1b6b38; box-shadow: 0 3px 10px rgba(3, 42, 16, .14); } .sh-sbt b { color: #fff; }
+.sb :is(.sh-sbt span, .sh-glbl, .sh-cnt) { color: #c4e2cc; }
+.sb .sh-sbx { background: rgba(255, 255, 255, .11); border-color: rgba(217, 238, 222, .22); color: #fff; } .sb .sh-sbx:hover { background: rgba(255, 255, 255, .23); }
+.sh-link { color: #f3f9f4; } .sh-link:not(.is-cur):hover { background: rgba(255, 255, 255, .13); color: #fff; }
+.sh-link.is-cur, .sh-link.is-cur .sh-cnt { color: #124d29; }
+.sh-sync { color: #dcefe1; border-top-color: rgba(217, 238, 222, .17); } .sb.is-collapsed .sh-grp { border-top-color: rgba(217, 238, 222, .2); }
 
 /* งานของฉัน */
 .sh-tk { display: flex; flex-direction: column; gap: 14px; }
@@ -2128,5 +2148,10 @@ body.exn-sc-open .topbar { padding-left: calc(var(--exn-scw) + 14px); }
   html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) body { scrollbar-color: auto; }
   html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) :is(.sh-dlgbox, .sh-drawbox, .sh-pop, .modal) { box-shadow: 0 0 0 1px #cfd8d2; }
   html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) .sh-greet :is(img, video) { filter: none; }
+  /* เมนูข้าง: กลับสีคืน แล้วใช้พื้นมืดแยกตามด้านงานตามแบบ · --bg = สีพื้นหน้าที่เห็นจริงตอนมืด (แท็บที่เปิดอยู่ต้องกลืนกับหน้า) */
+  html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) .sb { --bg: #070b08; filter: invert(1) hue-rotate(180deg); background: linear-gradient(180deg, #17251d, #16231b); }
+  html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) .sb[data-zone=receive] { background: linear-gradient(180deg, #12262a, #102327); } html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) .sb[data-zone=pay] { background: linear-gradient(180deg, #261f1e, #231c1b); }
+  html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) .sb[data-zone=head] { background: linear-gradient(180deg, #1c1d38, #191a33); } html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) .sb[data-zone=news] { background: linear-gradient(180deg, #252016, #211c14); } html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) .sb[data-zone=system] { background: linear-gradient(180deg, #1b231e, #18201b); }
+  html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) .sb :is(.sh-link.is-cur, .sh-link.is-cur .sh-cnt) { color: #8fd3a3; }
   html[data-theme=dark]:not(:has(.sh-login, [data-screen-label=investor], #fdkRoot)) :is(.modal-back, .sb-scrim.is-open, .sh-drawbg, [style*="inset: 0"][style*="background: rgba("]) { background: rgba(255, 255, 255, .62) !important; }
 }

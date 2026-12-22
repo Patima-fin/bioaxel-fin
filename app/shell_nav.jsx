@@ -70,21 +70,21 @@ function ShIcon({ d, size = 16, sw = 2, fill = 'none', style }) {
 
 /* ── ด้านงาน (โซน) — สี/ไอคอน/คำอธิบาย · หน้าในแต่ละด้านมาจาก PAGE_GROUPS[].zone ── */
 const SH_ZONES = [
-  { key: 'home',    route: 'home',         name: 'หน้าหลัก',           icon: 'home',    tint: '#EFF8F1', fg: '#1B6B38', sol: '#1B6B38', bg: ['#ECF6EE', '#E1F0E4'],
+  { key: 'home',    route: 'home',         name: 'หน้าหลัก',           icon: 'home',    tint: '#EFF8F1', fg: '#1B6B38', sol: '#1B6B38',
     desc: 'หน้ารวมของทุกด้านงาน' },
-  { key: 'receive', route: 'zone_receive', name: 'ด้านรับ',            icon: 'receive', tint: '#E2F4E7', fg: '#1B6B38', sol: '#1B6B38', bg: ['#E6F5EA', '#D8EEDE'],
+  { key: 'receive', route: 'zone_receive', name: 'ด้านรับ',            icon: 'receive', tint: '#E2F4E7', fg: '#1B6B38', sol: '#1B6B38',
     desc: 'ลูกหนี้ ใบแจ้งหนี้ รับเงิน โครงการ และหลักค้ำ' },
-  { key: 'pay',     route: 'zone_pay',     name: 'ด้านจ่าย',           icon: 'pay',     tint: '#FFEFE5', fg: '#A3460F', sol: '#A3460F', bg: ['#FFF1E7', '#FDE6D6'],
+  { key: 'pay',     route: 'zone_pay',     name: 'ด้านจ่าย',           icon: 'pay',     tint: '#FFEFE5', fg: '#A3460F', sol: '#A3460F',
     desc: 'เจ้าหนี้ ใบสำคัญจ่าย เช็ค และค่าใช้จ่ายประจำ' },
-  { key: 'bank',    route: 'zone_bank',    name: 'ด้านธนาคาร',         icon: 'bank',    tint: '#F0F6FF', fg: '#1F56B8', sol: '#1F56B8', bg: ['#EEF4FF', '#E3EDFD'],
+  { key: 'bank',    route: 'zone_bank',    name: 'ด้านธนาคาร',         icon: 'bank',    tint: '#F0F6FF', fg: '#1F56B8', sol: '#1F56B8',
     desc: 'ยอดธนาคารรายวัน กระทบยอด เงินกู้ และดอกเบี้ย' },
-  { key: 'head',    route: 'zone_head',    name: 'วิเคราะห์ & นำเสนอ', icon: 'insight', tint: '#EFEDFD', fg: '#5443C8', sol: '#4C3BB8', bg: ['#F1EFFE', '#E7E3FC'],
+  { key: 'head',    route: 'zone_head',    name: 'วิเคราะห์ & นำเสนอ', icon: 'insight', tint: '#EFEDFD', fg: '#5443C8', sol: '#4C3BB8',
     desc: 'แผนการเงิน งบการเงิน และหน้านำเสนอผู้บริหาร' },
-  { key: 'news',    route: 'zone_news',    name: 'ประกาศ & ปฏิทิน',    icon: 'mega',    tint: '#FFF8EC', fg: '#8A5A00', sol: '#8A5A00', bg: ['#FFF9EE', '#FCF0DA'],
+  { key: 'news',    route: 'zone_news',    name: 'ประกาศ & ปฏิทิน',    icon: 'mega',    tint: '#FFF8EC', fg: '#8A5A00', sol: '#8A5A00',
     desc: 'ประกาศของฝ่าย ปฏิทินรอบจ่าย และวันหยุดบริษัท' },
-  { key: 'import',  route: 'import',       name: 'ศูนย์นำเข้า',        icon: 'cloud',   tint: '#EFF8F1', fg: '#1B6B38', sol: '#1B6B38', bg: ['#ECF6EE', '#E1F0E4'],
+  { key: 'import',  route: 'import',       name: 'ศูนย์นำเข้า',        icon: 'cloud',   tint: '#EFF8F1', fg: '#1B6B38', sol: '#1B6B38',
     desc: 'ไฟล์ไหนลงที่หน้าไหน ดูและเปิดจากที่เดียว' },
-  { key: 'system',  route: 'zone_system',  name: 'ตั้งค่า',             icon: 'system',  tint: '#EEF2EF', fg: '#48554D', sol: '#414D46', bg: ['#EFF3F0', '#E4EAE6'],
+  { key: 'system',  route: 'zone_system',  name: 'ตั้งค่า',             icon: 'system',  tint: '#EEF2EF', fg: '#48554D', sol: '#414D46',
     desc: 'ผู้ใช้และสิทธิ์ การจัดเมนู ประวัติการแก้ไข สำรองข้อมูล' },
 ];
 const SH_TOOLS = new Set(['news', 'import', 'system']);   // เครื่องมือ = ไม่อยู่ในรายการด้านงานหลัก/แถบล่างมือถือ
@@ -629,7 +629,7 @@ function Sidebar({ route, go, data, syncInfo = {}, currentUser, isOpen, onClose,
     : st === 'syncing' ? 'กำลัง sync…'
     : st === 'error' ? (ts ? 'ใช้ข้อมูล ' + fmtAgo(ts) + ' · จะลองใหม่' : 'เชื่อมต่อไม่ได้')
     : ts ? 'Sync ' + fmtAgo(ts) : 'เชื่อมต่อแล้ว';
-  const syncDot = st === 'error' && ts ? '#E0A21B' : { offline: '#95A59B', syncing: '#E0A21B', error: '#E0533F', ok: '#22A06B' }[st] || '#22A06B';
+  const syncDot = st === 'error' && ts ? '#E0A21B' : { offline: '#95A59B', syncing: '#E0A21B', error: '#FF8A75', ok: '#5BD69A' }[st] || '#5BD69A';
   const syncTip = [ts && 'Sync ล่าสุด: ' + new Date(ts).toLocaleTimeString('th-TH'), syncInfo.lastError && 'Error ล่าสุด: ' + syncInfo.lastError, 'กดเพื่อโหลดข้อมูลใหม่'].filter(Boolean).join('\n');
   // ★ ห้าม disable ปุ่มตาม syncInfo.status — สถานะค้างได้ ผู้ใช้จะโหลดใหม่เองไม่ได้ · refreshing ปลดเองใน 1.5 วิ
   const [refreshing, setRefreshing] = shState(false);
@@ -644,22 +644,22 @@ function Sidebar({ route, go, data, syncInfo = {}, currentUser, isOpen, onClose,
     const cur = route === k, on = favs.includes(k);
     const pinTip = on ? 'เอา “' + name + '” ออกจากเมนูโปรด' : full ? 'เมนูโปรดเต็มแล้ว (' + SH_FAV_MAX + ')' : 'ปักหมุด “' + name + '” เป็นเมนูโปรดบนหน้าหลัก';
     return (
-      <div key={k} className={'sh-link' + (cur ? ' is-cur' : '')} style={cur ? { color: zone.sol } : undefined}>
+      <div key={k} className={'sh-link' + (cur ? ' is-cur' : '')}>
         <button type="button" className="sh-linkb" onClick={() => go(k)} aria-current={cur ? 'page' : undefined} title={collapsed ? name : undefined} aria-label={collapsed ? name : undefined}>
           <ShIcon d={icon} size={16} sw={1.9} /><span className="sh-lname">{name}</span>
           {counts[k] != null && <span className="sh-cnt">{fmtInt(counts[k])}</span>}
         </button>
-        {cur && opts.pin && <button type="button" className="sh-pin" aria-pressed={on} aria-label={pinTip} title={pinTip} disabled={!on && full} style={{ color: on ? '#E8890C' : '#95A59B' }} onClick={() => toggle(k)}><ShIcon d="star" size={17} fill={on ? '#F5B83D' : 'none'} /></button>}
+        {cur && opts.pin && <button type="button" className="sh-pin" aria-pressed={on} aria-label={pinTip} title={pinTip} disabled={!on && full} style={{ color: on ? '#A66400' : '#58795E' }} onClick={() => toggle(k)}><ShIcon d="star" size={17} fill={on ? '#F5B83D' : 'none'} /></button>}
       </div>
     );
   };
   return (
-    <aside className={'sb' + (isOpen ? ' is-open' : '') + (collapsed ? ' is-collapsed' : '')} style={{ background: `linear-gradient(180deg, ${zone.bg[0]} 0%, ${zone.bg[1]} 100%)` }}>
+    <aside className={'sb' + (isOpen ? ' is-open' : '') + (collapsed ? ' is-collapsed' : '')} data-zone={zone.key}>
       <nav aria-label={'เมนู ' + zone.name}>
         <div className="sh-sbhd">
           <button type="button" className="sh-sbz" onClick={() => go(zone.route)} title={zone.name}>
-            <span className="sh-sbic" style={{ color: zone.sol }}><ShIcon d={zone.icon} size={18} /></span>
-            <span className="sh-sbt"><span>เมนูของ</span><b style={{ color: zone.sol }}>{zone.name}</b></span>
+            <span className="sh-sbic"><ShIcon d={zone.icon} size={18} /></span>
+            <span className="sh-sbt"><span>เมนูของ</span><b>{zone.name}</b></span>
           </button>
           <button type="button" className="sh-sbx sh-sbcol" aria-label={collapsed ? 'ขยายเมนู' : 'ยุบเมนู'} title={collapsed ? 'ขยายเมนู' : 'ยุบเมนู'} onClick={onToggleCollapse}><ShIcon d={collapsed ? 'expand' : 'collapse'} size={15} sw={2.2} /></button>
           <button type="button" className="sh-sbx sh-sbclose" aria-label="ปิดเมนู" onClick={onClose}><ShIcon d="collapse" size={15} sw={2.2} /></button>

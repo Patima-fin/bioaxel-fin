@@ -273,13 +273,23 @@ window.WTPAuth = {
 Object.assign(window, { WTP_PAGE_GROUPS: PAGE_GROUPS, WTP_PAGE_LABEL: PAGE_LABEL, WTP_PAGE_ICON: PAGE_ICON, WTP_MANAGER_PAGES: MANAGER_ONLY_PAGES,
   wtpMenuGroups: () => wtpLoadShellCfg().groups, wtpRoleCfg: () => wtpLoadShellCfg().roles, wtpParsePages, wtpPagesToStr });
 
-// ★ Loading state กลางจอ — โชว์ระหว่างดึงข้อมูลจาก server รอบแรก (แทนหน้าว่าง/ศูนย์)
-function DataLoadingState() {
+// ★ โครงหน้าระหว่างดึงข้อมูลจาก server รอบแรก (แทนหน้าว่าง/ศูนย์) — ตามแบบ Loader mode="page" · CSS .ldp-*
+function DataLoadingState({ label }) {
+  const bar = (w, h, r = 6) => <span className="ldp-sk" style={{ width: w, height: h, borderRadius: r }} />;
+  const cols = [0, 1, 2, 3, 4];
   return (
-    <div className="wtp-loading">
-      <div className="wtp-loading-spin" aria-hidden="true" />
-      <div className="wtp-loading-text">กำลังโหลดข้อมูล…</div>
-      <div className="wtp-loading-sub">ดึงข้อมูลล่าสุดจากเซิร์ฟเวอร์</div>
+    <div className="ldp" role="status" aria-label={'กำลังโหลด ' + label}>
+      <span className="ldp-top" aria-hidden="true"><i /></span>
+      <div className="ldp-hd">
+        <div aria-hidden="true">{bar(130, 11)}{bar('min(360px, 80%)', 28, 9)}</div>
+        <div className="ldp-chip"><span className="ldp-fill" aria-hidden="true"><i /></span><span className="ldp-lbl">กำลังโหลด <b>{label}</b></span><span className="ld-dots" aria-hidden="true"><i /><i /><i /></span></div>
+      </div>
+      <div className="ldp-kpis" aria-hidden="true">{[62, 54, 70, 48].map(w => <div key={w}>{bar('46%', 10)}{bar(w + '%', 24, 8)}{bar('32%', 10)}</div>)}</div>
+      <div className="ldp-tbl" aria-hidden="true">
+        <div className="ldp-tools">{bar('min(240px, 50%)', 34, 10)}<span style={{ flex: 1 }} />{bar(92, 34, 10)}{bar(120, 34, 10)}</div>
+        <div className="ldp-row is-head">{cols.map(j => <span key={j}>{bar(30 + ((j * 29) % 30) + '%', 10)}</span>)}</div>
+        {[0, 1, 2, 3, 4, 5, 6, 7].map(i => <div key={i} className="ldp-row">{cols.map(j => <span key={j}>{bar(42 + ((i * 37 + j * 53) % 48) + '%', 11)}</span>)}</div>)}
+      </div>
     </div>
   );
 }
@@ -889,7 +899,7 @@ function App() {
         <div data-screen-label={route}>
           {/* key={route} → boundary รีเซ็ตเมื่อเปลี่ยนหน้า (หน้าอื่นไม่พังตาม) */}
           {showInitialLoad
-            ? <DataLoadingState />
+            ? <DataLoadingState label={(PAGE_LABEL[route] || (routes[route] || {}).label) || 'ข้อมูล'} />
             : <ErrorBoundary key={route}>{page}</ErrorBoundary>}
         </div>
       </div>
