@@ -70,21 +70,21 @@ function ShIcon({ d, size = 16, sw = 2, fill = 'none', style }) {
 
 /* ── ด้านงาน (โซน) — สี/ไอคอน/คำอธิบาย · หน้าในแต่ละด้านมาจาก PAGE_GROUPS[].zone ── */
 const SH_ZONES = [
-  { key: 'home',    route: 'home',         name: 'หน้าหลัก',           icon: 'home',    tint: '#EFF8F1', fg: '#1B6B38', sol: '#1B6B38',
+  { key: 'home',    route: 'home',         name: 'หน้าหลัก',           icon: 'home',    tint: 'var(--tn-home, #EFF8F1)', fg: '#1B6B38', sol: '#1B6B38',
     desc: 'หน้ารวมของทุกด้านงาน' },
-  { key: 'receive', route: 'zone_receive', name: 'ด้านรับ',            icon: 'receive', tint: '#E2F4E7', fg: '#1B6B38', sol: '#1B6B38',
+  { key: 'receive', route: 'zone_receive', name: 'ด้านรับ',            icon: 'receive', tint: 'var(--tn-receive, #E2F4E7)', fg: '#1B6B38', sol: '#1B6B38',
     desc: 'ลูกหนี้ ใบแจ้งหนี้ รับเงิน โครงการ และหลักค้ำ' },
-  { key: 'pay',     route: 'zone_pay',     name: 'ด้านจ่าย',           icon: 'pay',     tint: '#FFEFE5', fg: '#A3460F', sol: '#A3460F',
+  { key: 'pay',     route: 'zone_pay',     name: 'ด้านจ่าย',           icon: 'pay',     tint: 'var(--tn-pay, #FFEFE5)', fg: '#A3460F', sol: '#A3460F',
     desc: 'เจ้าหนี้ ใบสำคัญจ่าย เช็ค และค่าใช้จ่ายประจำ' },
-  { key: 'bank',    route: 'zone_bank',    name: 'ด้านธนาคาร',         icon: 'bank',    tint: '#F0F6FF', fg: '#1F56B8', sol: '#1F56B8',
+  { key: 'bank',    route: 'zone_bank',    name: 'ด้านธนาคาร',         icon: 'bank',    tint: 'var(--tn-bank, #F0F6FF)', fg: '#1F56B8', sol: '#1F56B8',
     desc: 'ยอดธนาคารรายวัน กระทบยอด เงินกู้ และดอกเบี้ย' },
-  { key: 'head',    route: 'zone_head',    name: 'วิเคราะห์ & นำเสนอ', icon: 'insight', tint: '#EFEDFD', fg: '#5443C8', sol: '#4C3BB8',
+  { key: 'head',    route: 'zone_head',    name: 'วิเคราะห์ & นำเสนอ', icon: 'insight', tint: 'var(--tn-head, #EFEDFD)', fg: '#5443C8', sol: '#4C3BB8',
     desc: 'แผนการเงิน งบการเงิน และหน้านำเสนอผู้บริหาร' },
-  { key: 'news',    route: 'zone_news',    name: 'ประกาศ & ปฏิทิน',    icon: 'mega',    tint: '#FFF8EC', fg: '#8A5A00', sol: '#8A5A00',
+  { key: 'news',    route: 'zone_news',    name: 'ประกาศ & ปฏิทิน',    icon: 'mega',    tint: 'var(--tn-news, #FFF8EC)', fg: '#8A5A00', sol: '#8A5A00',
     desc: 'ประกาศของฝ่าย ปฏิทินรอบจ่าย และวันหยุดบริษัท' },
-  { key: 'import',  route: 'import',       name: 'ศูนย์นำเข้า',        icon: 'cloud',   tint: '#EFF8F1', fg: '#1B6B38', sol: '#1B6B38',
+  { key: 'import',  route: 'import',       name: 'ศูนย์นำเข้า',        icon: 'cloud',   tint: 'var(--tn-import, #EFF8F1)', fg: '#1B6B38', sol: '#1B6B38',
     desc: 'ไฟล์ไหนลงที่หน้าไหน ดูและเปิดจากที่เดียว' },
-  { key: 'system',  route: 'zone_system',  name: 'ตั้งค่า',             icon: 'system',  tint: '#EEF2EF', fg: '#48554D', sol: '#414D46',
+  { key: 'system',  route: 'zone_system',  name: 'ตั้งค่า',             icon: 'system',  tint: 'var(--tn-system, #EEF2EF)', fg: '#48554D', sol: '#414D46',
     desc: 'ผู้ใช้และสิทธิ์ การจัดเมนู ประวัติการแก้ไข สำรองข้อมูล' },
 ];
 const SH_TOOLS = new Set(['news', 'import', 'system']);   // เครื่องมือ = ไม่อยู่ในรายการด้านงานหลัก/แถบล่างมือถือ
