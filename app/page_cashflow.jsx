@@ -1137,6 +1137,7 @@ function CashFlowDashboard({ data, setData, toast }) {
   const [detailItem, setDetailItem] = cfState(null);
   // IV plan detail modal — แสดงรายละเอียด IV แยกราย tab
   const [ivDrill, setIvDrill] = cfState(false);
+  const [loanDrill, setLoanDrill] = cfState(false);
   // ก็อปประมาณการยกชุดจากเดือนก่อน → เดือนที่กำลังดู
   const [copyOpen, setCopyOpen] = cfState(false);
   // โหมดช่องรายจ่าย Section 01: 'remaining' = ประมาณการตั้งมือ − จ่ายจริง (เดิม)
@@ -1579,35 +1580,16 @@ function CashFlowDashboard({ data, setData, toast }) {
   //            ใช้ AMOUNT (ยอดเดิมที่วางแผน) ที่ PAYMENT_DATE
   //   Actual = ที่เกิดจริงแล้ว — เฉพาะ ACTUAL/BOOKED
   //            ใช้ ACTUAL_AMOUNT ที่ ACTUAL_DATE (fallback PAYMENT_DATE)
+  const loanRows = cfMemo(() => cfLoanRowsOf(forecastEntries, weeks, year, month), [forecastEntries, weeks, year, month]);
   const loanByWeek = cfMemo(() => {
     const forecast = weeks.map(() => 0);
     const actual   = weeks.map(() => 0);
-    forecastEntries.forEach(fe => {
-      const isLoan = String(fe.EXPENSE_TYPE || fe.CATEGORY || '').toUpperCase() === 'LOAN';
-      if (!isLoan) return;
-      const amt = Number(fe.AMOUNT || fe.amount || 0);
-      if (amt <= 0) return;
-      const status = String(fe.STATUS || '').toUpperCase();
-      if (status === 'CANCELED') return;
-
-      // Plan bucket — ใส่ baseline ทุกแถวที่ไม่ถูกยกเลิก
-      const planDate = fe.PAYMENT_DATE || fe.DATE;
-      if (planDate && inMonth(planDate, year, month)) {
-        const wF = findWeekIdx(planDate, weeks);
-        if (wF >= 0) forecast[wF] += amt;
-      }
-
-      // Actual bucket — เฉพาะ ACTUAL/BOOKED ใช้ ACTUAL_DATE + ACTUAL_AMOUNT
-      if (status === 'ACTUAL' || status === 'BOOKED') {
-        const actualDate = fe.ACTUAL_DATE || fe.PAYMENT_DATE || fe.DATE;
-        if (actualDate && inMonth(actualDate, year, month)) {
-          const wA = findWeekIdx(actualDate, weeks);
-          if (wA >= 0) actual[wA] += Number(fe.ACTUAL_AMOUNT || amt);
-        }
-      }
+    loanRows.forEach(r => {
+      if (r.planWk >= 0)   forecast[r.planWk] += r.planAmt;
+      if (r.actualWk >= 0) actual[r.actualWk] += r.actualAmt;
     });
     return { forecast, actual };
-  }, [forecastEntries, weeks, year, month]);
+  }, [loanRows, weeks]);
 
   // ── Lock / re-lock IV plan baseline (freeze ยอดคาดรับของเดือนที่ดูอยู่) ────
   //   เก็บ net + week ราย IV ทุกใบที่ expectedReceive ตกในเดือนนี้ (ไม่กรอง paid —
@@ -2650,6 +2632,7 @@ function CashFlowDashboard({ data, setData, toast }) {
               editMode={editMode}
               ovKey={`${ovPrefix}.loan`}
               hint={loanForecast === 0 ? 'ยังไม่มีประมาณการเงินกู้เดือนนี้' : `เบิกแล้ว ${loanForecast > 0 ? ((loanActual / loanForecast) * 100).toFixed(1) : 0}%`}
+              onClick={() => setLoanDrill(true)}
             />
             <PlanVsActualCard
               tone="bad"
@@ -3531,6 +3514,18 @@ function CashFlowDashboard({ data, setData, toast }) {
         />
       )}
 
+      {/* ═════ เงินกู้/สินเชื่อหมุนเวียน — รายการประมาณการ + รับแล้ว ═════════ */}
+      {loanDrill && (
+        <CfLoanDrillModal
+          rows={loanRows}
+          plan={loanForecast}
+          actual={loanActual}
+          ovKey={`${ovPrefix}.loan`}
+          title={`เงินกู้/สินเชื่อหมุนเวียน · ${monthNames[month - 1]} ${year}`}
+          onClose={() => setLoanDrill(false)}
+        />
+      )}
+
       {/* ═════ Per-item detail popup (ซ้อนบน drill-down) ═══════════════════ */}
       {detailItem && (
         <Modal open={!!detailItem} title={'รายละเอียดรายการ · ' + (detailItem.name || '')} maxWidth={560}
@@ -3815,6 +3810,157 @@ function IvPlanDrillModal({ invoices, ivPlanLock, ivForecast, ivActual, financeB
           </div>
         )
       }
+    </Modal>
+  );
+}
+
+// ── เงินกู้/สินเชื่อหมุนเวียน — รายการของเดือน (ที่มาเดียวของการ์ด ตาราง และหน้าต่างรายการ) ──
+//   แถว LOAN ใน forecastEntries ที่ไม่ถูกยกเลิก และมีวันคาดรับ "หรือ" วันรับจริงอยู่ในเดือนนี้
+//   planWk / actualWk = สัปดาห์ในเดือนนี้ (−1 = เป็นของเดือนอื่น → ไม่นับฝั่งนั้น)
+function cfLoanRowsOf(entries, weeks, year, month) {
+  const wkOf = (d) => (d && inMonth(d, year, month)) ? findWeekIdx(d, weeks) : -1;
+  const out = [];
+  (entries || []).forEach(fe => {
+    if (String(fe.EXPENSE_TYPE || fe.CATEGORY || '').toUpperCase() !== 'LOAN') return;
+    const planAmt = Number(fe.AMOUNT || fe.amount || 0);
+    if (!(planAmt > 0)) return;
+    const status = String(fe.STATUS || '').toUpperCase();
+    if (status === 'CANCELED') return;
+    const received   = status === 'ACTUAL' || status === 'BOOKED';
+    const planDate   = fe.PAYMENT_DATE || fe.DATE || '';
+    const actualDate = received ? (fe.ACTUAL_DATE || planDate) : '';
+    const planWk = wkOf(planDate), actualWk = wkOf(actualDate);
+    if (planWk < 0 && actualWk < 0) return;
+    out.push({ fe, received, planDate, planAmt, planWk, actualDate, actualAmt: received ? Number(fe.ACTUAL_AMOUNT || planAmt) : 0, actualWk });
+  });
+  return out;
+}
+
+// ── หน้าต่างรายการของการ์ด "เงินกู้/สินเชื่อหมุนเวียน" (แบบเดียวกับ IvPlanDrillModal · ดูอย่างเดียว) ──
+function CfLoanDrillModal({ rows, plan, actual, ovKey, title, onClose }) {
+  const [tab, setTab] = React.useState('all');
+  const by = (k) => (a, b) => String(toISODate(a[k]) || '').localeCompare(String(toISODate(b[k]) || ''));
+  const lists = React.useMemo(() => {
+    const planned = rows.filter(r => r.planWk >= 0).sort(by('planDate'));
+    const got     = rows.filter(r => r.actualWk >= 0).sort(by('actualDate'));
+    return { all: planned, received: got, pending: planned.filter(r => !r.received), extra: got.filter(r => r.planWk < 0) };
+  }, [rows]);
+  const tabs = [
+    { key: 'all',      label: 'แผนทั้งหมด' },
+    { key: 'received', label: 'รับแล้ว ✓' },
+    { key: 'pending',  label: 'ยังไม่รับ' },
+    { key: 'extra',    label: '⚡ นอกแผน' },
+  ];
+  const list = lists[tab];
+  const gap = actual - plan;
+  const m = (n) => fmtNum(n, Number.isInteger(n) ? 0 : 2);
+  const sum = (k, wk) => list.reduce((s, r) => s + (r[wk] >= 0 ? r[k] : 0), 0);
+  const hasProj  = rows.some(r => r.fe.PROJECT_NAME || r.fe.JOB_NO);
+  const hasOther = list.some(r => r.planWk < 0 || (r.received && r.actualWk < 0));
+  // ยอดบนการ์ดกรอกทับได้ (โหมดแก้ไข) — ถ้ากรอกทับไว้ ยอดการ์ดจะไม่เท่าผลรวมรายการ ต้องบอก
+  const typed = [['แผน', 'plan', plan], ['รับจริง', 'actual', actual]]
+    .map(([label, k, v]) => ({ label, card: WTPOverride.resolve(`${ovKey}.${k}`, v), v }))
+    .filter(x => x.card !== x.v);
+
+  const th = (align, width) => ({ padding: '7px 8px', fontSize: 11, fontWeight: 700, color: 'var(--ink-500)', whiteSpace: 'nowrap', borderBottom: '2px solid var(--ink-100)', textAlign: align, width });
+  const td = (align) => ({ padding: '7px 8px', textAlign: align, fontSize: 12.5, verticalAlign: 'middle' });
+  const num = { fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+  const other = { color: 'var(--ink-400)', fontWeight: 500 };
+  const good = 'var(--good)', bad = 'var(--bad)';
+  const pill = (color, bg, text) => (
+    <span style={{ padding: '2px 8px', borderRadius: 12, fontSize: 10.5, fontWeight: 700, color, background: bg, border: `1px solid ${color}`, whiteSpace: 'nowrap' }}>{text}</span>
+  );
+
+  return (
+    <Modal open={true} onClose={onClose} title={title} maxWidth={980}
+      footer={<button className="btn btn-primary" onClick={onClose}>ปิด</button>}>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 10, marginBottom: 16 }}>
+        {[
+          { label: 'แผน (PLAN)',  text: m(plan),   color: 'var(--brand-700)' },
+          { label: 'รับจริงแล้ว', text: m(actual), color: good },
+          { label: gap > 0 ? '▲ เกินแผน' : gap < 0 ? '▽ ขาดแผน' : 'ตรงแผน', text: (gap > 0 ? '+' : gap < 0 ? '-' : '') + m(Math.abs(gap)), color: gap >= 0 ? good : bad },
+        ].map(k => (
+          <div key={k.label} style={{ textAlign: 'center', padding: '10px 8px', background: 'var(--ink-50)', borderRadius: 10 }}>
+            <div style={{ fontSize: 11, color: 'var(--ink-500)', marginBottom: 4 }}>{k.label}</div>
+            <div style={{ fontSize: 17, fontWeight: 700, color: k.color, fontVariantNumeric: 'tabular-nums' }}>{k.text}</div>
+          </div>
+        ))}
+      </div>
+
+      {typed.length > 0 && (
+        <div style={{ marginBottom: 14, padding: '8px 12px', borderRadius: 8, background: 'var(--warn-bg)', fontSize: 12, color: 'var(--ink-700)' }}>
+          {typed.map(x => `ยอด${x.label}บนการ์ดกรอกมือไว้ ${m(x.card)} แต่รายการในนี้รวมได้ ${m(x.v)}`).join(' · ')}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 6, marginBottom: 14, flexWrap: 'wrap' }}>
+        {tabs.map(t => (
+          <button key={t.key} type="button" onClick={() => setTab(t.key)} style={{
+            padding: '4px 14px', borderRadius: 20, fontSize: 12, fontWeight: 600, cursor: 'pointer',
+            border: tab === t.key ? '1.5px solid var(--brand-500)' : '1.5px solid var(--ink-200)',
+            background: tab === t.key ? 'var(--brand-50)' : 'transparent',
+            color: tab === t.key ? 'var(--brand-700)' : 'var(--ink-600)',
+          }}>
+            {t.label}&nbsp;<span style={{ opacity: 0.7, fontSize: 11 }}>({lists[t.key].length})</span>
+          </button>
+        ))}
+      </div>
+
+      {list.length === 0
+        ? <div style={{ textAlign: 'center', color: 'var(--ink-400)', padding: 36, fontSize: 14 }}>ไม่มีรายการ</div>
+        : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <thead>
+                <tr style={{ background: 'var(--ink-50)' }}>
+                  <th style={th('center', 30)}>#</th>
+                  <th style={th('left')}>รายการ</th>
+                  {hasProj && <th style={th('left', 170)}>โครงการ</th>}
+                  <th style={th('center', 90)}>วันคาดรับ</th>
+                  <th style={th('right', 110)}>แผน</th>
+                  <th style={th('right', 110)}>รับจริง</th>
+                  <th style={th('center', 90)}>วันรับจริง</th>
+                  <th style={th('center', 90)}>สถานะ</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.map((r, i) => {
+                  const proj = r.fe.PROJECT_NAME || r.fe.JOB_NO || '';
+                  return (
+                    <tr key={r.fe.id || i} style={{ background: i % 2 === 0 ? 'transparent' : 'var(--ink-50)', borderBottom: '1px solid var(--ink-100)' }}>
+                      <td style={{ ...td('center'), color: 'var(--ink-400)', fontSize: 11 }}>{i + 1}</td>
+                      <td style={{ ...td('left'), minWidth: 180 }}>
+                        <div style={{ fontWeight: 600, color: 'var(--ink-800)' }}>{r.fe.DESCRIPTION || '—'}</div>
+                        {r.fe.NOTE && <div style={{ fontSize: 11, color: 'var(--ink-500)', marginTop: 1 }}>{r.fe.NOTE}</div>}
+                      </td>
+                      {hasProj && <td style={{ ...td('left'), color: 'var(--ink-600)', maxWidth: 170, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={proj}>{proj || '—'}</td>}
+                      <td style={{ ...td('center'), color: 'var(--ink-500)', whiteSpace: 'nowrap' }}>{fmtDate(r.planDate) || '—'}</td>
+                      <td style={{ ...td('right'), ...num, fontWeight: 600, ...(r.planWk < 0 ? other : null) }}>{m(r.planAmt)}</td>
+                      <td style={{ ...td('right'), ...num, fontWeight: 700, color: good, ...(!r.received || r.actualWk < 0 ? other : null) }}>{r.received ? m(r.actualAmt) : '—'}</td>
+                      <td style={{ ...td('center'), color: 'var(--ink-500)', whiteSpace: 'nowrap' }}>{r.received ? (fmtDate(r.actualDate) || '—') : '—'}</td>
+                      <td style={td('center')}>
+                        {r.received ? pill(good, 'var(--good-bg)', 'รับแล้ว ✓') : pill('oklch(55% 0.17 60)', 'oklch(97% 0.02 60)', 'ยังไม่รับ')}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr style={{ background: 'var(--ink-100)', fontWeight: 700 }}>
+                  <td colSpan={hasProj ? 4 : 3} style={{ ...td('left'), fontSize: 12, color: 'var(--ink-600)' }}>รวม {list.length} รายการ</td>
+                  <td style={{ ...td('right'), ...num, color: 'var(--brand-700)' }}>{m(sum('planAmt', 'planWk'))}</td>
+                  <td style={{ ...td('right'), ...num, color: good }}>{m(sum('actualAmt', 'actualWk'))}</td>
+                  <td colSpan={2} />
+                </tr>
+              </tfoot>
+            </table>
+            {tab === 'all' && lists.extra.length > 0 && (
+              <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--ink-500)' }}>ยังมีเงินรับนอกแผนอีก {lists.extra.length} รายการ รวม {m(lists.extra.reduce((t, r) => t + r.actualAmt, 0))} · ดูที่แท็บนอกแผน</div>
+            )}
+            {hasOther && <div style={{ marginTop: 8, fontSize: 11.5, color: 'var(--ink-500)' }}>ตัวเลขสีเทา = แผนหรือเงินรับของเดือนอื่น ไม่นับรวมในยอดของเดือนนี้</div>}
+          </div>
+        )}
     </Modal>
   );
 }
